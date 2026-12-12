@@ -1,0 +1,76 @@
+{
+  "deployment": "so101-pick-place",
+  "model": {
+    "repo_or_path": "/path/to/pretrained_model",
+    "device": "cuda"
+  },
+  "execution": {
+    "action_fps": 30,
+    "supported_modes": [
+      "chunk"
+    ]
+  },
+  "zenoh": {
+    "listen_endpoints": [
+      "tcp/127.0.0.1:7447"
+    ]
+  },
+  "robot_type": "so_follower",
+  "semantics": "so101_joint_position_deg_gripper_percent",
+  "features": [
+    {
+      "name": "observation.state",
+      "shape": [
+        6
+      ],
+      "dtype": "float32",
+      "names": [
+        "shoulder_pan.pos",
+        "shoulder_lift.pos",
+        "elbow_flex.pos",
+        "wrist_flex.pos",
+        "wrist_roll.pos",
+        "gripper.pos"
+      ],
+      "semantics": "so101_joint_position_deg_gripper_percent"
+    },
+    {
+      "name": "observation.images.top",
+      "shape": [
+        480,
+        640,
+        3
+      ],
+      "dtype": "uint8",
+      "kind": "rgb",
+      "semantics": "rgb_hwc_uint8"
+    },
+    {
+      "name": "observation.images.wrist",
+      "shape": [
+        480,
+        640,
+        3
+      ],
+      "dtype": "uint8",
+      "kind": "rgb",
+      "semantics": "rgb_hwc_uint8"
+    }
+  ],
+  "action_feature": {
+    "name": "action",
+    "shape": [
+      6
+    ],
+    "dtype": "float32",
+    "names": [
+      "shoulder_pan.pos",
+      "shoulder_lift.pos",
+      "elbow_flex.pos",
+      "wrist_flex.pos",
+      "wrist_roll.pos",
+      "gripper.pos"
+    ],
+    "semantics": "so101_joint_position_deg_gripper_percent"
+  }
+}

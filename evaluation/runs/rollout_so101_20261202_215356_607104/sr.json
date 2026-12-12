@@ -1,0 +1,51 @@
+{
+  "service": {
+    "deployment": "SO101-DP-60k-4060-DDIM16",
+    "semantics": "so101_joint_position_deg_gripper_percent",
+    "sampler": "DDIM-16",
+    "execution_steps": 15,
+    "model_horizon": 16,
+    "rtc": "prefix_inpainting",
+    "episode_return": "operator_taught_then_align",
+    "startup_mode": "measured_success_handoff"
+  },
+  "successes": 1,
+  "failures": 0,
+  "scored": 1,
+  "interrupted": 0,
+  "sr": 1.0,
+  "trials": [
+    {
+      "trial": 1,
+      "episode_index": 0,
+      "outcome": "success",
+      "start_pose": {
+        "shoulder_pan.pos": 0.5274725274725275,
+        "shoulder_lift.pos": -103.56043956043956,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 78.24175824175825,
+        "wrist_roll.pos": -14.725274725274724,
+        "gripper.pos": 2.5423728813559325
+      },
+      "start_home_verified": true,
+      "policy_start_pose": {
+        "shoulder_pan.pos": -2.8131868131868134,
+        "shoulder_lift.pos": -103.56043956043956,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 69.18681318681318,
+        "wrist_roll.pos": -14.725274725274724,
+        "gripper.pos": 2.5423728813559325
+      },
+      "startup_trace_frames": 81,
+      "frames": 632,
+      "policy_steps": 420,
+      "rejected_chunks": 9,
+      "rtc_handoffs": 24,
+      "rtc_overlap_steps": 96,
+      "median_chunk_ms": 257.5,
+      "return_status": "failed",
+      "return_trace_frames": 713,
+      "return_stage": "检查示教起点"
+    }
+  ]
+}

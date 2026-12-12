@@ -1,0 +1,51 @@
+{
+  "service": {
+    "deployment": "SO101-DP-60k-4060-DDIM16",
+    "semantics": "so101_joint_position_deg_gripper_percent",
+    "sampler": "DDIM-16",
+    "execution_steps": 15,
+    "model_horizon": 16,
+    "rtc": "prefix_inpainting",
+    "episode_return": "measured_pose_lift_retract_then_align",
+    "startup_mode": "measured_success_handoff"
+  },
+  "successes": 1,
+  "failures": 0,
+  "scored": 1,
+  "interrupted": 0,
+  "sr": 1.0,
+  "trials": [
+    {
+      "trial": 1,
+      "episode_index": 0,
+      "outcome": "success",
+      "start_pose": {
+        "shoulder_pan.pos": 0.5274725274725275,
+        "shoulder_lift.pos": -103.56043956043956,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 78.24175824175825,
+        "wrist_roll.pos": -15.252747252747254,
+        "gripper.pos": 1.864406779661017
+      },
+      "start_home_verified": true,
+      "policy_start_pose": {
+        "shoulder_pan.pos": -3.076923076923077,
+        "shoulder_lift.pos": -103.56043956043956,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 69.18681318681318,
+        "wrist_roll.pos": -14.901098901098901,
+        "gripper.pos": 1.864406779661017
+      },
+      "startup_trace_frames": 82,
+      "frames": 842,
+      "policy_steps": 572,
+      "rejected_chunks": 10,
+      "rtc_handoffs": 37,
+      "rtc_overlap_steps": 148,
+      "median_chunk_ms": 265.0,
+      "return_status": "failed",
+      "return_trace_frames": 924,
+      "return_stage": "抬腕离筒"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# Windows station environment. Use a separate environment for model training.
+lerobot[feetech]==0.7.0
+av
+numpy
+pandas
+pyarrow
+Pillow
+psutil
+huggingface_hub

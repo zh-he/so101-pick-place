@@ -1,0 +1,26 @@
+{
+  "service": {
+    "deployment": "SO101-DP-60k-DDIM16",
+    "semantics": "so101_joint_position_deg_gripper_percent",
+    "sampler": "DDIM-16"
+  },
+  "successes": 0,
+  "failures": 1,
+  "scored": 1,
+  "interrupted": 1,
+  "sr": 0.0,
+  "trials": [
+    {
+      "trial": 1,
+      "episode_index": 0,
+      "outcome": "failure",
+      "frames": 122
+    },
+    {
+      "trial": 2,
+      "episode_index": null,
+      "outcome": "interrupted",
+      "frames": 210
+    }
+  ]
+}

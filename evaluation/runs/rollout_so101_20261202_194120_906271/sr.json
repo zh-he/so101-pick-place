@@ -1,0 +1,78 @@
+{
+  "service": {
+    "deployment": "SO101-DP-60k-4060-DDIM16",
+    "semantics": "so101_joint_position_deg_gripper_percent",
+    "sampler": "DDIM-16",
+    "execution_steps": 8,
+    "model_horizon": 16,
+    "rtc": "prefix_inpainting"
+  },
+  "successes": 0,
+  "failures": 1,
+  "scored": 1,
+  "interrupted": 0,
+  "sr": 0.0,
+  "trials": [
+    {
+      "trial": 1,
+      "episode_index": 0,
+      "outcome": "failure",
+      "frames": 534,
+      "policy_steps": 247,
+      "rejected_chunks": 12,
+      "rtc_handoffs": 32,
+      "rtc_overlap_steps": 128,
+      "median_chunk_ms": 266.0,
+      "return_status": "reached",
+      "returned_pose": {
+        "shoulder_pan.pos": -9.582417582417582,
+        "shoulder_lift.pos": -103.56043956043956,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 78.41758241758242,
+        "wrist_roll.pos": -1.4505494505494505,
+        "gripper.pos": 2.0338983050847457
+      }
+    },
+    {
+      "trial": 2,
+      "episode_index": 1,
+      "outcome": "skipped",
+      "frames": 1550,
+      "policy_steps": 808,
+      "rejected_chunks": 34,
+      "rtc_handoffs": 112,
+      "rtc_overlap_steps": 448,
+      "median_chunk_ms": 265.0,
+      "return_status": "reached",
+      "returned_pose": {
+        "shoulder_pan.pos": -10.461538461538462,
+        "shoulder_lift.pos": -102.76923076923077,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 78.50549450549451,
+        "wrist_roll.pos": -0.3076923076923077,
+        "gripper.pos": 1.9491525423728815
+      }
+    },
+    {
+      "trial": 3,
+      "episode_index": 2,
+      "outcome": "unrated",
+      "frames": 1515,
+      "policy_steps": 784,
+      "rejected_chunks": 38,
+      "rtc_handoffs": 84,
+      "rtc_overlap_steps": 336,
+      "median_chunk_ms": 266.0,
+      "return_status": "reached",
+      "returned_pose": {
+        "shoulder_pan.pos": -10.461538461538462,
+        "shoulder_lift.pos": -102.68131868131869,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 78.5934065934066,
+        "wrist_roll.pos": -1.2747252747252746,
+        "gripper.pos": 2.0338983050847457
+      }
+    }
+  ],
+  "skipped": 1
+}

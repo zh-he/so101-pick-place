@@ -1,0 +1,89 @@
+{
+  "service": {
+    "deployment": "SO101-DP-60k-4060-DDIM16",
+    "semantics": "so101_joint_position_deg_gripper_percent",
+    "sampler": "DDIM-16",
+    "execution_steps": 15,
+    "model_horizon": 16,
+    "rtc": "prefix_inpainting",
+    "episode_return": "reverse_measured_arm_trajectory",
+    "startup_mode": "measured_success_handoff"
+  },
+  "successes": 0,
+  "failures": 1,
+  "scored": 1,
+  "interrupted": 1,
+  "sr": 0.0,
+  "trials": [
+    {
+      "trial": 1,
+      "episode_index": 0,
+      "outcome": "failure",
+      "start_pose": {
+        "shoulder_pan.pos": 0.5274725274725275,
+        "shoulder_lift.pos": -103.38461538461539,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 78.15384615384616,
+        "wrist_roll.pos": -15.340659340659341,
+        "gripper.pos": 2.711864406779661
+      },
+      "start_home_verified": true,
+      "policy_start_pose": {
+        "shoulder_pan.pos": -2.901098901098901,
+        "shoulder_lift.pos": -103.38461538461539,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 69.01098901098901,
+        "wrist_roll.pos": -14.901098901098901,
+        "gripper.pos": 2.711864406779661
+      },
+      "startup_trace_frames": 81,
+      "frames": 23,
+      "policy_steps": 6,
+      "rejected_chunks": 0,
+      "rtc_handoffs": 0,
+      "rtc_overlap_steps": 0,
+      "median_chunk_ms": 656.0,
+      "return_status": "reached",
+      "return_trace_frames": 104,
+      "returned_pose": {
+        "shoulder_pan.pos": 0.5274725274725275,
+        "shoulder_lift.pos": -103.20879120879121,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 78.06593406593407,
+        "wrist_roll.pos": -15.164835164835164,
+        "gripper.pos": 2.288135593220339
+      }
+    },
+    {
+      "trial": 2,
+      "episode_index": 1,
+      "outcome": "interrupted",
+      "start_pose": {
+        "shoulder_pan.pos": 0.5274725274725275,
+        "shoulder_lift.pos": -103.20879120879121,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 78.06593406593407,
+        "wrist_roll.pos": -15.164835164835164,
+        "gripper.pos": 2.288135593220339
+      },
+      "start_home_verified": true,
+      "policy_start_pose": {
+        "shoulder_pan.pos": -2.8131868131868134,
+        "shoulder_lift.pos": -103.20879120879121,
+        "elbow_flex.pos": 96.87912087912088,
+        "wrist_flex.pos": 69.01098901098901,
+        "wrist_roll.pos": -14.901098901098901,
+        "gripper.pos": 2.288135593220339
+      },
+      "startup_trace_frames": 82,
+      "frames": 462,
+      "policy_steps": 301,
+      "rejected_chunks": 7,
+      "rtc_handoffs": 16,
+      "rtc_overlap_steps": 64,
+      "median_chunk_ms": 250.0,
+      "return_status": "failed",
+      "return_trace_frames": 544
+    }
+  ]
+}
