@@ -16,7 +16,7 @@ from so101_episode_control import ARM_START_TOLERANCE, GRIPPER_START_TOLERANCE, 
 from so101_follow_trial import BASE, joint_limits, run_trial, selected_limit
 
 
-TASK = "把物体抓起并放进收纳盒"
+TASK = "pick up the object and put it in the storage box"
 DATASETS = Path(__file__).resolve().parent / "datasets"
 EPISODES_PER_BATCH = 50
 

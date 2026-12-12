@@ -10,16 +10,22 @@
 
 ## 数据和模型
 
+采集、清洗、两个公开数据版本和 π₀.₅ 推理统一使用下面的任务指令。请保留小写和空格，末尾无标点。DP 只接收图像和关节状态。
+
+```text
+pick up the object and put it in the storage box
+```
+
 | 项目 | 版本 | 内容 |
 | --- | --- | --- |
-| 训练数据 | `main` | 同一批 50 条示范，去除末尾过长的静止段后共 18,221 帧 |
-| π₀.₅ 训练视图 | `pi05-trimstart-en` | 在上面 50 条的基础上裁去开头等待段，按部署提示词重建英文任务标签，共 16,282 帧 |
-| Diffusion Policy | `main` 和 `step-60000` | 100k 和 60k 两个训练检查点，2 帧观测、16 步预测窗口 |
-| π₀.₅ | `main` | 10k 检查点，单帧观测、50 步预测窗口、冻结视觉编码器 |
+| 训练数据 | [main](https://huggingface.co/datasets/happinessss/so101-pick-place) | 同一批 50 条示范，去除末尾过长的静止段后共 18,221 帧 |
+| π₀.₅ 训练视图 | [pi05-trimstart-en](https://huggingface.co/datasets/happinessss/so101-pick-place/tree/pi05-trimstart-en) | 在上面 50 条的基础上裁去开头等待段，按部署提示词重建英文任务标签，共 16,282 帧 |
+| Diffusion Policy | [100k 权重](https://huggingface.co/happinessss/so101-pick-place-dp) 和[配套规则](https://huggingface.co/happinessss/so101-pick-place-dp/tree/main/rules) | 2 帧观测、16 步预测窗口，真机运行时使用 DDIM-16、15 步动作窗口和 RTC |
+| π₀.₅ | [10k](https://huggingface.co/happinessss/so101-pick-place-pi05) | 单帧观测、50 步预测窗口、冻结视觉编码器 |
 
 两个训练视图共享同一批示范，不要跨视图拆分训练集和测试集。每个时间步包含 640 × 480 的 top 和 wrist 两路 RGB 图像，频率 30 Hz。状态与绝对位置目标依次为 shoulder_pan、shoulder_lift、elbow_flex、wrist_flex、wrist_roll 和 gripper。前五维单位为度，夹爪单位为开合百分比。示范中记录的动作在执行时可能受每步限幅影响。
 
-训练配置保存在 [configs](configs)。其中的模型、数据和输出路径已改成可移植写法。60k 权重来自计划训练 100k 步的中间检查点。用于部署的采样器、执行步数和 RTC 选项以各次真机试验记录为准。这里未保存优化器、随机数状态、私钥、令牌或工作站网络地址。
+训练配置保存在 [configs](configs)。其中的模型、数据和输出路径已改成可移植写法。历史中间检查点仅保留相关配置、程序和评测记录。这里未保存权重、优化器、随机数状态、私钥、令牌或工作站网络地址。
 
 ## 离线检查
 
@@ -31,17 +37,36 @@ python -m pip install -r requirements.txt
 python tools/verify_archive.py
 ```
 
-数据与权重由 Hugging Face 分发。用发布账号替换下方的 `HF_OWNER`。先下载训练集，再执行需要示范初始姿态的离线测试。下列测试不会启动机械臂。
+数据与权重由 Hugging Face 分发。先下载训练集，再执行需要示范初始姿态的离线测试。下列测试不会启动机械臂。
 
 ```powershell
-python tools/fetch.py HF_OWNER data
-python tools/fetch.py HF_OWNER dp-100k
+python tools/fetch.py happinessss data
+python tools/fetch.py happinessss dp-100k
 python tests/test_home_gate.py
 python tests/test_reverse_return.py
 python tests/test_trial_reset.py
 ```
 
-运行 `python tools/fetch.py HF_OWNER trimmed` 获取 π₀.₅ 使用的裁剪视图。远程推理机上运行 `python tools/fetch.py HF_OWNER dp-60k` 和 `python tools/fetch.py HF_OWNER pi05-10k`，默认放到该机用户目录下的 `so101-models/`。也可用 `--dest` 指定目录。
+运行 `python tools/fetch.py happinessss trimmed` 获取 π₀.₅ 使用的裁剪视图。在推理机上运行 `python tools/fetch.py happinessss pi05-10k` 下载到该机用户目录下的 `so101-models/`。也可用 `--dest` 指定目录。
+
+在含 Diffusion Policy 依赖的推理环境中运行 `python tools/check_dp.py`，可用两帧真实观测检查本机 100k 模型。这个检查保留权重配置中的 8 步输出窗口，用 DDIM-16 验证 8 × 6 输出。需复现真机的 15 步设置时，请按下面的方式运行权重包内的测试。
+
+```powershell
+Push-Location station/models/so101_dp_100k/pretrained_model
+python -m rules.check_policy --data ../../../so101_pick_place_top_wrist_clean50
+python -m rules.check_rules --data ../../../so101_pick_place_top_wrist_clean50
+Pop-Location
+```
+
+100k 评测从本轮实测收起姿态开始，叠加一段成功起步的相对位移，随后由 DP 接管。RTC 通过前缀约束衔接两次预测。每轮结束后先由人评分，成功则合爪、抬高、后撤并收臂，失败则沿本轮实测路径倒放，最后恢复夹爪。推理与复位代码、起步参考轨迹及测试随模型一起下载。
+
+在支持 π₀.₅ 的推理环境中，以下命令用裁剪版第一帧和上面的英文指令检查分词、相机映射、权重加载和输出。脚本按照全精度权重预留 22 GiB 空闲 CUDA 显存。原推理环境使用 LeRobot 0.6.2、PyTorch 2.7.1 和 Transformers 5.5.4。
+
+```shell
+python tools/fetch.py happinessss trimmed
+python tools/fetch.py happinessss pi05-10k
+python tools/check_pi05.py --data station/so101_pick_place_top_wrist_clean50_trimstart_en
+```
 
 ## 工作站
 

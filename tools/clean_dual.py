@@ -24,7 +24,8 @@ features = {k: {**info["features"][k], "shape":tuple(info["features"][k]["shape"
             for k in ("action", "observation.state", *cams)}
 rows = pq.read_table(next((source/"data").rglob("*.parquet")))
 episodes = pq.read_table(next((source/"meta/episodes").rglob("*.parquet"))).to_pylist()
-task = pq.read_table(source/"meta/tasks.parquet").to_pylist()[0]["task"]
+assert pq.read_table(source/"meta/tasks.parquet").column("task_index").to_pylist() == [0]
+task = "pick up the object and put it in the storage box"
 action, state = [np.asarray(rows[k].to_pylist(), np.float32) for k in ("action", "observation.state")]
 selected, cuts = [], []
 for ep in episodes:
