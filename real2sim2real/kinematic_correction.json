@@ -1,0 +1,131 @@
+{
+  "model": "level base (yaw + xyz) + zero offsets of shoulder_lift, elbow_flex, wrist_flex + hand-eye correction",
+  "fitted_on": "50 real episodes: wrist image vs table picture (600 frames) and block-between-jaws at closing (50 grasps); scripts pnp_wrist.py, fit_joint.py",
+  "robot_pose": {
+    "pos": [
+      -0.015,
+      -0.0269,
+      -0.0302
+    ],
+    "yaw_deg": 1.4
+  },
+  "joint_zero_deg": [
+    0.0,
+    -4.67,
+    8.61,
+    3.01,
+    0.0
+  ],
+  "handeye_correction": [
+    [
+      0.9995293840852015,
+      0.027083251394112214,
+      -0.014405132563810838,
+      -0.002487458487721202
+    ],
+    [
+      -0.02632221367378963,
+      0.998370664854689,
+      0.050627627091516754,
+      0.000143192886838689
+    ],
+    [
+      0.01575282252705866,
+      -0.05022462594713511,
+      0.9986137068611173,
+      -0.006707706813206806
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "quality": {
+    "reproj_px_median": 8.44,
+    "grasp_err_mm_median": 9.7,
+    "grasp_err_mean_xyz_mm": [
+      -3.4,
+      -5.5,
+      0.7
+    ],
+    "grasp_err_std_xyz_mm": [
+      12.7,
+      7.1,
+      7.2
+    ],
+    "release_xy_from_holder_mm_median (not fitted)": 10.1,
+    "release_radial_mm_mean (not fitted)": -6.7,
+    "release_height_mm_median": 129.3,
+    "heldout_reproj_px": 8.71,
+    "heldout_grasp_mm": 9.5,
+    "base_yaw_deg": 1.4,
+    "base_pos_mm": [
+      -15.0,
+      -26.9,
+      -30.2
+    ],
+    "joint_zero_deg": [
+      0.0,
+      -4.67,
+      8.61,
+      3.01,
+      0.0
+    ],
+    "grasp_depth_mm": 0.0,
+    "handeye": [
+      3.38,
+      [
+        -2.5,
+        0.1,
+        -6.7
+      ]
+    ],
+    "half_A": [
+      1.58,
+      [
+        -13.4,
+        -27.7,
+        -30.1
+      ],
+      [
+        -4.55,
+        8.83,
+        2.36
+      ],
+      0.0
+    ],
+    "half_B": [
+      1.2,
+      [
+        -17.6,
+        -25.5,
+        -32.6
+      ],
+      [
+        -4.5,
+        8.56,
+        3.42
+      ],
+      0.0
+    ]
+  },
+  "before": {
+    "reproj_px_median": 24.82,
+    "grasp_err_mm_median": 32.5,
+    "grasp_err_mean_xyz_mm": [
+      -18.3,
+      0.2,
+      25.0
+    ],
+    "grasp_err_std_xyz_mm": [
+      14.2,
+      9.0,
+      6.2
+    ],
+    "release_xy_from_holder_mm_median (not fitted)": 10.7,
+    "release_radial_mm_mean (not fitted)": -6.7,
+    "release_height_mm_median": 144.3
+  }
+}

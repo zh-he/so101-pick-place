@@ -16,7 +16,8 @@ checkpoint = Path.home() / "so101-models/dp-60k"
 local_frames = None
 if "--shared" in sys.argv:
     from multiprocessing.shared_memory import SharedMemory
-    checkpoint = Path(__file__).resolve().parent / "models/so101_dp_100k/pretrained_model"
+    from settings import local_model
+    checkpoint = local_model("dp_trimstart_100k" if "--trim" in sys.argv else "so101_dp_100k")
     memory = SharedMemory(name=sys.argv[sys.argv.index("--shared") + 1])
     local_frames = np.ndarray((2,2,480,640,3), dtype=np.uint8, buffer=memory.buf)
 torch.set_num_threads(2)

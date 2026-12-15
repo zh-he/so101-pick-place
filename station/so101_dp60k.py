@@ -21,7 +21,12 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "so101_pick_place_top_wrist_clean50"
 JOINTS = ("shoulder_pan.pos", "shoulder_lift.pos", "elbow_flex.pos", "wrist_flex.pos", "wrist_roll.pos", "gripper.pos")
-HOST = os.environ.get("SO101_SSH_HOST", "so101-gpu")
+from settings import python_path, ssh_alias, value
+
+HOST = value("ssh_host", "so101-gpu")
+COTRAIN = "pi05-R2S2R-20k"
+ACT = "ACT-trim-100k"
+TRIM = "DP-trim-100k-DDIM16"
 SSH_ENDPOINT = "ssh://" + HOST
 FAST = "SO101-DP-60k-DDIM16"
 ORIGINAL = "SO101-DP-60k-DDPM100"
@@ -86,31 +91,46 @@ def encode_fast_pair(pair):
 
 
 @contextmanager
-def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, rtc=False, output_steps=8, pi05=False):
+def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, rtc=False, output_steps=8, pi05=False, act=False, trim=False, cotrain=False):
     limit = 50 if pi05 else 15
     if type(output_steps) is not int or not 1 <= output_steps <= limit:
         raise ValueError(f"有效动作数须在 1–{limit} 之间")
-    if pi05 and local:
-        raise ValueError("此 π₀.₅ 配置使用 4090 推理。")
-    code = (HERE / ("pi05_worker.py" if pi05 else "dp60k_worker.py")).read_text(encoding="utf-8")
-    # Base64 keeps Windows command-line quoting independent of the Linux shell.
-    bootstrap = "import base64;exec(base64.b64decode('%s'))" % base64.b64encode(code.encode()).decode()
-    cmd = shlex.quote(os.environ.get("SO101_REMOTE_PYTHON", "python3")) + " -u -c " + shlex.quote(bootstrap)
-    if pi05:
-        cmd = "HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false " + cmd
-    if fast and not pi05:
-        cmd += " --fast"
-    if rtc:
-        cmd += " --rtc"
-    cmd += f" --output-steps {output_steps}"
-    args = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", HOST, cmd]
+    if (pi05 and local) or (act and (not local or rtc or trim)) or (trim and not local) or (cotrain and not pi05):
+        raise ValueError("策略、推理位置或 RTC 配置不匹配。")
+    if not local:
+        script = "cotrain_worker.py" if cotrain else "pi05_worker.py" if pi05 else "dp60k_worker.py"
+        payload = base64.b64encode((HERE / script).read_bytes()).decode("ascii")
+        code = f"import base64;exec(base64.b64decode('{payload}'))"
+        host = ssh_alias(value("cotrain_host", HOST) if cotrain else HOST)
+        python = value("remote_python", "python3")
+        env = ["env", "HF_HUB_OFFLINE=1", "TOKENIZERS_PARALLELISM=false"]
+        if cotrain:
+            python = value("cotrain_python", python)
+            if value("cotrain_pythonpath"):
+                env.append("PYTHONPATH=" + value("cotrain_pythonpath"))
+        cmd = [*env, python, "-u", "-c", code, "--output-steps", str(output_steps)]
+        if cotrain:
+            cmd += ["--checkpoint", value("cotrain_checkpoint", "~/so101-models/pi05-cotrain-20k")]
+        elif pi05 and value("pi05_checkpoint"):
+            cmd += ["--checkpoint", value("pi05_checkpoint")]
+        if fast and not pi05:
+            cmd.append("--fast")
+        if rtc:
+            cmd.append("--rtc")
+        opts = ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
+        args = ["ssh", *opts, host, shlex.join(cmd)]
+        if cotrain and value("cotrain_via"):
+            args = ["ssh", *opts, ssh_alias(value("cotrain_via")), shlex.join(args)]
     shared = None
     if local:
-        python = os.environ.get("SO101_DP_PYTHON", sys.executable)
+        python = python_path()
         shared = SharedMemory(create=True, size=int(np.prod(IMAGE_SHAPE)))
         frames = np.ndarray(IMAGE_SHAPE, dtype=np.uint8, buffer=shared.buf)
-        args = [str(python), "-u", str(HERE/"dp60k_worker.py"), "--fast", "--shared", shared.name]
+        args = [str(python), "-u", str(HERE / ("act_worker.py" if act else "dp60k_worker.py")), "--fast", "--shared", shared.name]
         args.extend(["--output-steps", str(output_steps)])
+        if trim:
+            args.append("--trim")
         if ddim_steps == 8:
             args.append("--ddim8")
         if rtc:
@@ -144,14 +164,16 @@ def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, r
                 break
             except queue.Empty:
                 if time.monotonic() >= until:
-                    raise TimeoutError("4090 推理响应超时。")
+                    raise TimeoutError("模型推理响应超时。")
         if msg is None:
-            raise RuntimeError("4090 推理进程已退出，请查看上面的错误。")
+            raise RuntimeError("推理进程已退出，请检查连接、环境和权重目录。")
         return msg
     sequence = 0
     def predict(pair, timeout, prefix=()):
         nonlocal sequence
         sequence += 1
+        if len(pair) != 2 or not all(np.isfinite([obs[k] for k in JOINTS]).all() for obs in pair):
+            raise ValueError("观测帧或关节状态无效。")
         if local:
             for i, obs in enumerate(pair):
                 for j, cam in enumerate(("top","wrist")):
@@ -167,10 +189,10 @@ def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, r
         proc.stdin.flush()
         reply = receive(timeout)
         if reply.get("id") != sequence:
-            raise RuntimeError("远端动作与当前观测不匹配。")
+            raise RuntimeError("预测动作与当前观测不匹配。")
         result = np.asarray(reply["actions"], dtype=float)
         if result.shape != (output_steps, 6) or not np.isfinite(result).all():
-            raise ValueError("远端返回了无效动作。")
+            raise ValueError("模型返回了无效动作。")
         # Guided flow uses soft constraints. The executor skips the overlap and
         # sends only the new suffix after the committed commands have finished.
         if pi05 and rtc and reply.get("guided_prefix_steps") != len(prefix):
@@ -181,12 +203,15 @@ def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, r
     try:
         info = receive(180)
         if not info.get("ready") or bool(info.get("rtc")) != rtc:
-            raise RuntimeError("4090 未就绪")
+            raise RuntimeError("推理服务未就绪")
         yield predict, info
     finally:
-        proc.kill()
-        proc.wait()
-        proc.stdin.close()
+        try:
+            proc.stdin.close()
+            proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait()
         proc.stdout.close()
         if shared is not None:
             shared.close()

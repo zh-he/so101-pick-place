@@ -4,13 +4,13 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
-PAPER = "#FAFAFA"
+PAPER = "#F1F5F6"
 WHITE = "#FFFFFF"
-INK = "#19191C"
-MUTED = "#5E5E65"
+INK = "#112C3A"
+MUTED = "#506975"
 LINE = "#DEDEE1"
-ACCENT = "#344FC4"
-VIEW_BG = "#F1F1F2"
+ACCENT = "#00766D"
+VIEW_BG = "#E5ECEF"
 FONT = "Microsoft YaHei UI"
 
 
@@ -27,10 +27,16 @@ def set_theme(root):
     style.map("TButton", background=[("pressed", "#D5D5D9"), ("active", "#E1E1E5")])
     style.configure("Primary.TButton", font=(FONT, 10, "bold"), padding=(20, 8),
                     background=ACCENT, foreground=WHITE, focuscolor="#B9C5FF")
-    style.map("Primary.TButton", background=[("disabled","#E5E5E8"),("pressed","#243899"),("active","#2E45B4")],
+    style.map("Primary.TButton", background=[("disabled","#E5E5E8"),("pressed","#07574F"),("active","#05655E")],
               foreground=[("disabled", MUTED),("!disabled",WHITE)])
     style.configure("Quiet.TButton", background=WHITE, foreground=MUTED, padding=(10, 8))
     style.map("Quiet.TButton", background=[("active","#F2F2F3")])
+    style.configure("Nav.TButton", background="#214755", foreground=WHITE, padding=(11,7))
+    style.map("Nav.TButton", background=[("active","#305C69")],
+              foreground=[("disabled","#9FB2B7"),("!disabled",WHITE)])
+    style.configure("TCombobox", padding=5, bordercolor="#C5D4D9", arrowsize=14)
+    style.map("TCombobox", fieldbackground=[("readonly",WHITE)],
+              selectbackground=[("readonly",WHITE)], selectforeground=[("readonly",INK)])
     style.map("TEntry", bordercolor=[("focus",ACCENT)], fieldbackground=[("!disabled",WHITE)],
               selectbackground=[("focus",ACCENT)], selectforeground=[("focus",WHITE)])
 
@@ -60,6 +66,7 @@ class CameraPane(tk.Frame):
         self.canvas = tk.Canvas(self, width=160, height=100, bg=VIEW_BG,
                                 bd=0, highlightthickness=0, takefocus=0)
         self.canvas.pack(fill="both", expand=True)
+        self.mat = None
         self.frame = None
         self.photo = None
         self.mode = "offline"
@@ -70,7 +77,7 @@ class CameraPane(tk.Frame):
         changed = self.mode != mode
         self.mode = mode
         if changed:
-            suffix = {"offline":"", "live":"实时", "review":"回放", "waiting":"等待画面", "still":"末帧"}[mode]
+            suffix = {"offline":"", "live":"实时", "review":"回放", "waiting":"等待画面", "still":"静态画面"}[mode]
             self.source.configure(text=f"USB {self.index}" + (f"   ·   {suffix}" if suffix else ""))
         if mode in ("offline", "waiting"):
             self.frame = None
@@ -94,7 +101,11 @@ class CameraPane(tk.Frame):
             c.configure(bg="#181818")
             c.coords(self.image_item, x, y)
             c.itemconfigure(self.image_item,image=self.photo,state="normal")
+            if self.mat is not None:
+                self.mat.draw(self.frame,size)
             return
+        if self.mat is not None:
+            self.mat.draw(None,None)
         self.photo = None
         c.configure(bg=VIEW_BG)
         c.itemconfigure(self.image_item,state="hidden",image="")
@@ -126,18 +137,14 @@ def edit_settings(parent, is_eval, target, remote, on_apply, chunk_steps=8, rtc_
     values = [str(target)] + (list(remote) if is_eval else [])
     fields = []
     if is_eval:
-        from so101_dp60k import FAST, ORIGINAL, SSH_ENDPOINT, LOCAL, LOCAL8, LOCAL_ENDPOINT, PI05
+        from so101_dp60k import ACT, COTRAIN, PI05
         from so101_policy_sr import SEMANTICS
-        modes = {"本机 4060 · 100k DP（DDIM 16）": (LOCAL_ENDPOINT,LOCAL),
-                 "4090 · 60k DP · 快速（DDIM 16）": (SSH_ENDPOINT,FAST),
-                 "4090 · 60k DP · 原始（DDPM 100）": (SSH_ENDPOINT,ORIGINAL),
-                 "本机 4060 · 100k DP · 低延迟（DDIM 8）": (LOCAL_ENDPOINT,LOCAL8),
-                 "4090 · π₀.₅ · 10k": (SSH_ENDPOINT,PI05)}
+        from workbench import MODES as modes
         custom = "自定义远程服务"
         current = next((k for k,v in modes.items() if tuple(remote[:2]) == v), custom)
         preset = tk.StringVar(dialog, value=current)
         tk.Label(pane,text="推理模型",font=(FONT,10),fg=MUTED,bg=WHITE).pack(anchor="w")
-        selector = ttk.Combobox(pane, state="readonly", textvariable=preset, values=(*modes,custom), width=34)
+        selector = ttk.Combobox(pane, state="readonly", textvariable=preset, values=(*modes, custom), width=38)
         selector.pack(fill="x",pady=(3,10))
     custom_fields = tk.Frame(pane,bg=WHITE)
     steps_field = tk.Frame(pane,bg=WHITE)
@@ -170,13 +177,16 @@ def edit_settings(parent, is_eval, target, remote, on_apply, chunk_steps=8, rtc_
                 steps_field.pack_forget()
                 custom_fields.pack(fill="x",before=error)
             else:
-                pi05 = modes[preset.get()][1] == PI05
+                pi05 = modes[preset.get()][1] in (PI05, COTRAIN)
+                act = modes[preset.get()][1] == ACT
                 limit = 50 if pi05 else 15
-                steps_label.configure(text=f"每次执行步数（预测窗口 H = {50 if pi05 else 16}）")
+                steps_label.configure(text=f"每次执行步数（预测窗口 H = {50 if pi05 else 100 if act else 16}）")
                 step_picker.configure(values=list(range(1,limit+1)))
                 steps.set(str(min(int(steps.get()),limit)))
-                if pi05 and event is not None:
-                    rtc.set(True)
+                rtc_button.configure(state="disabled" if act else "normal")
+                if act or event is not None:
+                    rtc.set(not act)
+                if event is not None:
                     assisted.set(False)
                 custom_fields.pack_forget()
                 steps_field.pack(fill="x",before=error)

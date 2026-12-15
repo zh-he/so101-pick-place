@@ -13,7 +13,8 @@ POLICY_HOME_EPISODE = 29
 def demonstration_home(episode_index=POLICY_HOME_EPISODE):
     """Read the selected training episode's first measured follower state."""
     import pyarrow.parquet as pq
-    root = Path(__file__).resolve().parent / "so101_pick_place_top_wrist_clean50"
+    from settings import value
+    root = Path(value("real_data", Path(__file__).resolve().parent / "so101_pick_place_top_wrist_clean50"))
     info = json.loads((root / "meta/info.json").read_text(encoding="utf-8"))
     names = info["features"]["observation.state"]["names"]
     rows = pq.read_table(root / "data", columns=["observation.state"],

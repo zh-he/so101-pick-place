@@ -1,0 +1,14 @@
+{
+  "leader_port": "COM6",
+  "leader_id": "leader_v2",
+  "follower_port": "COM5",
+  "follower_id": "follower_v4",
+  "model_dir": "D:/so101/models",
+  "legacy_model_dir": "D:/so101/models",
+  "ssh_host": "so101-gpu",
+  "remote_python": "python3",
+  "pi05_checkpoint": "~/so101-models/pi05-10k",
+  "cotrain_host": "so101-cotrain",
+  "cotrain_python": "python3",
+  "cotrain_checkpoint": "~/so101-models/pi05-cotrain-20k"
+}

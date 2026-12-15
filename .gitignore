@@ -25,3 +25,11 @@ runs/
 .cache/
 .vscode/
 .idea/
+
+station/station.local.*
+station/rollouts/
+station/camera_sessions/
+station/calibration_backups/
+station/return_demonstrations/
+real2sim2real/local/
+**/.pytest_cache/

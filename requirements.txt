@@ -7,3 +7,4 @@ pyarrow
 Pillow
 psutil
 huggingface_hub
+opencv-python>=4.9

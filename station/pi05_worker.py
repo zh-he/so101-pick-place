@@ -18,6 +18,8 @@ from lerobot.policies.rtc.configuration_rtc import RTCConfig
 import lerobot.policies.pi05.processor_pi05  # register the checkpoint's state tokenizer
 
 checkpoint = Path.home() / "so101-models/pi05-10k"
+if "--checkpoint" in sys.argv:
+    checkpoint = Path(sys.argv[sys.argv.index("--checkpoint") + 1]).expanduser()
 steps = int(sys.argv[sys.argv.index("--output-steps") + 1])
 settings = json.loads((checkpoint / "config.json").read_text())
 if settings.pop("type") != "pi05":

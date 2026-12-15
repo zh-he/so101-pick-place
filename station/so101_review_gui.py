@@ -13,8 +13,9 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 
-STATION = Path(__file__).resolve().parent
-sys.path.insert(0, str(STATION))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "calibration"))
+from workbench import Workspace, MODES
 import record_so101 as station
 from so101_episode_control import (
     ALIGNMENT_HOLD_SECONDS, JOINTS, QUICK_START_SECONDS, SETUP_SECONDS, EpisodeControl, positions, run,
@@ -24,9 +25,11 @@ from so101_station_view import ACCENT, CameraPane, FONT, INK, LINE, MUTED, PAPER
 from so101_return import align_for_trial, reverse_return
 from so101_trial_reset import REST_POSE, failure_reset, return_to_rest as fold_to_rest, success_reset
 from so101_policy_sr import SEMANTICS, evaluation_config, run_evaluation
-from so101_dp60k import FAST, SSH_ENDPOINT, LOCAL, LOCAL_ENDPOINT, PI05
+from so101_dp60k import TRIM, COTRAIN, FAST, ACT, SSH_ENDPOINT, LOCAL, LOCAL_ENDPOINT, PI05
+from camera_pair import LivePreview, camera_indices, verify_config
+from mat_panel import MatPanel
 
-TITLE = "SO-101 | 双相机示范采集"
+TITLE = "SO-101   /   抓放实验工作站"
 VIEWS = ("top", "wrist")
 TARGET = station.EPISODES_PER_BATCH
 REVIEW_STRIDE = 6
@@ -184,16 +187,22 @@ class RecorderWindow:
         self.root = root
         self.session = ReviewSession()
         self.worker = None
+        self.camera_map = {}
+        self.preview_pending = False
+        self.preview = None
+        self.preview_rate = 0
+        self.preview_error = ""
+        self.closing = False
         self.error = ""
         self.folder = None
         self.is_eval = False
         self.target = TARGET
         self.target_var = tk.StringVar(value=str(TARGET))
         self.endpoint = tk.StringVar(value=LOCAL_ENDPOINT)
-        self.deployment = tk.StringVar(value=LOCAL)
+        self.deployment = tk.StringVar(value=ACT)
         self.dp_steps = 15
-        self.dp_rtc = True
-        self.assisted_start = True
+        self.dp_rtc = False
+        self.assisted_start = False
         self.semantics = tk.StringVar(value=SEMANTICS)
         self.shown_attempt = 0
         self.replay_start = 0
@@ -208,50 +217,38 @@ class RecorderWindow:
         set_theme(root)
         root.configure(bg=PAPER)
         screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
-        width, height = min(1030, screen_w - 52), min(732, screen_h - 88)
+        width, height = min(1190, screen_w - 44), min(825, screen_h - 82)
         root.geometry(f"{width}x{height}")
         root.minsize(min(670, width), min(420, height))
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
 
-        nav = tk.Frame(root, bg=WHITE, padx=22)
-        nav.grid(row=0, column=0, sticky="ew")
-        arm_mark(nav).pack(side="left", pady=10)
-        tk.Label(nav, text="SO-101", font=("Segoe UI", 17, "bold"), bg=WHITE, fg=INK).pack(side="left", padx=(7,19))
-        tk.Frame(nav, width=1, height=22, bg=LINE).pack(side="left", padx=(0,12))
-        self.modes, self.tab_lines = [], []
-        for index, title in enumerate(("示范采集", "Policy 测试")):
-            slot = tk.Frame(nav, bg=WHITE)
-            slot.pack(side="left", fill="y", padx=6)
-            button = tk.Button(slot, text=title, font=(FONT,11,"bold"), bg=WHITE,
-                               activebackground=WHITE, activeforeground=INK, bd=0, relief="flat",
-                               padx=8, highlightthickness=0, cursor="hand2",
-                               command=lambda m=bool(index): self.switch_mode(m))
-            button.pack(expand=True, fill="both")
-            bar = tk.Frame(slot, bg=WHITE, height=2)
-            bar.pack(fill="x")
-            self.modes.append(button)
-            self.tab_lines.append(bar)
-        self.settings_btn = ttk.Button(nav, text="批次设置", style="Quiet.TButton", command=self.settings)
-        self.teach_btn = ttk.Button(nav, text="示教抓取与复位", style="Quiet.TButton", command=self.teach_return)
+        self.workspace = Workspace(self)
+        nav = self.workspace.actions
+        self.settings_btn = ttk.Button(nav, text="批次设置", style="Nav.TButton", command=self.settings)
+        self.preview_btn = ttk.Button(nav, text="实时预览", style="Nav.TButton", command=self.preview_cameras)
+        self.teach_btn = ttk.Button(nav, text="示教抓取与复位", style="Nav.TButton", command=self.teach_return)
         self.settings_btn.pack(side="right")
-        tk.Frame(root, bg=LINE, height=1).grid(row=0, column=0, sticky="sew")
 
-        body = tk.Frame(root, bg=PAPER, padx=22, pady=10)
+
+        body = self.body = tk.Frame(root, bg=PAPER, padx=22, pady=10)
         body.grid(row=1, column=0, sticky="nsew")
         body.columnconfigure(0, weight=1)
         body.rowconfigure(1, weight=1)
         summary = tk.Frame(body, bg=PAPER)
         summary.grid(row=0, column=0, sticky="ew", pady=(3,10))
         summary.columnconfigure(0, weight=1)
-        tk.Label(summary, text=station.TASK, font=(FONT,19,"bold"), fg=INK, bg=PAPER,
-                 anchor="w").grid(row=0,column=0,sticky="w")
+        self.heading = tk.Label(summary, font=(FONT,17,"bold"), fg=INK, bg=PAPER, anchor="w")
+        self.heading.grid(row=0,column=0,sticky="w")
+        self.selector = ttk.Combobox(summary, state="readonly", values=list(MODES), width=32)
+        self.selector.grid(row=0,column=1,rowspan=2,sticky="e",padx=(4,16))
+        self.selector.bind("<<ComboboxSelected>>", self.pick_model)
         self.detail = tk.Label(summary, font=(FONT,10), fg=MUTED, bg=PAPER, anchor="w")
         self.detail.grid(row=1,column=0,sticky="w")
         self.count = tk.Label(summary, font=("Segoe UI",22,"bold"), fg=INK, bg=PAPER, anchor="e")
-        self.count.grid(row=0,column=1,sticky="e")
+        self.count.grid(row=0,column=2,sticky="e")
         self.metric_label = tk.Label(summary, font=(FONT,9), fg=MUTED, bg=PAPER, anchor="e")
-        self.metric_label.grid(row=1,column=1,sticky="e")
+        self.metric_label.grid(row=1,column=2,sticky="e")
 
         cameras = tk.Frame(body, bg=PAPER)
         cameras.grid(row=1, column=0, sticky="nsew")
@@ -259,17 +256,19 @@ class RecorderWindow:
         self.views = []
         for i, title in enumerate(("顶部相机", "腕部相机")):
             cameras.columnconfigure(i, weight=1, uniform="view")
-            pane = CameraPane(cameras, title, i+1)
+            pane = CameraPane(cameras, title, "—")
             pane.grid(row=0,column=i,padx=(0,6) if i==0 else (6,0),sticky="nsew")
             self.views.append(pane)
+        self.mat_panel = MatPanel(body,self.views[0])
+        self.mat_panel.grid(row=2,column=0,sticky="ew",pady=(8,0))
         self.alignment_panel = AlignmentPanel(body)
-        self.alignment_panel.grid(row=2,column=0,sticky="ew",pady=(9,0))
+        self.alignment_panel.grid(row=3,column=0,sticky="ew",pady=(9,0))
         self.alignment_panel.grid_remove()
 
-        foot = tk.Frame(root, bg=WHITE, padx=22, pady=11)
+        foot = self.foot = tk.Frame(root, bg=WHITE, padx=22, pady=11)
         foot.grid(row=2,column=0,sticky="ew")
         foot.columnconfigure(0,weight=1)
-        tk.Frame(root,bg=LINE,height=1).grid(row=2,column=0,sticky="new")
+
         lead = tk.Frame(foot,bg=WHITE)
         lead.grid(row=0,column=0,sticky="w")
         self.dot = tk.Canvas(lead,width=11,height=11,highlightthickness=0,bg=WHITE)
@@ -277,6 +276,10 @@ class RecorderWindow:
         self.dot.pack(side="left",padx=(0,4))
         self.phase_badge = tk.Label(lead,font=(FONT,11,"bold"),bg=WHITE,fg=INK)
         self.phase_badge.pack(side="left")
+        self.mat_history = None
+        self.mat_history_btn = tk.Button(lead, text="回看垫板", font=(FONT,9), fg=ACCENT,
+                                         bg=WHITE, activebackground=WHITE, activeforeground=INK,
+                                         relief="flat", bd=0, cursor="hand2", command=self.open_mat_history)
         self.open_folder = tk.Button(lead,text="打开目录",font=(FONT,9),bg=WHITE,fg=MUTED,
                                      activeforeground=INK,activebackground=WHITE,
                                      relief="flat",bd=0,cursor="hand2",command=self.open_output)
@@ -292,11 +295,33 @@ class RecorderWindow:
         self.status.bind("<Configure>", lambda e:self.status.configure(wraplength=max(150,e.width-4)))
         self.refresh()
 
+    def pick_model(self, event=None):
+        if self.session.phase != "idle":
+            return
+        endpoint, model = MODES[self.selector.get()]
+        self.endpoint.set(endpoint)
+        self.deployment.set(model)
+        self.dp_rtc = model != ACT
+        self.dp_steps = 15
+        self.assisted_start = False
+        self.refresh()
+
     def open_output(self):
         if self.output_link and self.output_link.exists():
             os.startfile(self.output_link)
 
+    def open_mat_history(self):
+        from mat_review import Review
+        if self.mat_history is not None and self.mat_history.root.winfo_exists():
+            self.mat_history.refresh()
+            self.mat_history.root.lift()
+            return
+        self.mat_history = Review(tk.Toplevel(self.root))
+
     def teach_return(self):
+        if self.preview or self.preview_pending:
+            messagebox.showinfo("示教抓取与复位","请先停止实时预览，等待相机释放。",parent=self.root)
+            return
         if self.session.phase in ("idle", "done", "failed") and not (self.worker and self.worker.is_alive()):
             from so101_teach_return import show_teaching
             show_teaching(self.root, station)
@@ -333,7 +358,90 @@ class RecorderWindow:
         for pane in self.views:
             pane.display("offline")
 
+    def show_mapping(self, indices):
+        self.camera_map = indices.copy()
+        for role, pane in zip(VIEWS, self.views):
+            pane.index = indices.get(role, "—")
+            pane.source.configure(text=f"USB {pane.index}")
+
+    def preview_cameras(self):
+        if self.session.phase != "idle" or self.closing:
+            return
+        if self.preview is not None:
+            self.preview.stopping.set()
+            self.preview_pending = True
+            self.primary.configure(state="disabled")
+            self.preview_btn.configure(state="disabled", text="正在关闭…")
+            return
+        self.preview_error = ""
+        self.preview_pending = True
+        self.primary.configure(state="disabled")
+        self.preview_btn.configure(state="normal", text="停止预览")
+        for pane in self.views:
+            pane.display("waiting")
+        stream = self.preview = LivePreview()
+        self.preview_rate = 0
+        self._previous_pair = None
+        self._frame_count = 0
+        self._rate_since = time.monotonic()
+        stream.start()
+        self.root.after(35, self.update_preview, stream)
+
+    def update_preview(self, stream):
+        if self.preview is not stream:
+            return
+        phase = self.session.phase
+        if not stream.is_alive():
+            self.preview = None
+            self.preview_pending = False
+            self._previous_pair = None
+            if self.closing:
+                self.root.destroy()
+                return
+            self.preview_btn.configure(state="normal", text="实时预览")
+            if phase == "idle":
+                self.primary.configure(state="normal")
+                for pane in self.views:
+                    pane.display("offline")
+                if stream.error is not None:
+                    self.show_mapping({})
+                    self.preview_error = str(stream.error)
+            self.last_controls = None
+            return
+        self.root.after(35, self.update_preview, stream)
+        if phase not in ("idle","connecting") or self.closing or stream.stopping.is_set():
+            return
+        packet = stream.latest
+        now = time.monotonic()
+        if packet is None or now - packet[0] > .4:
+            for pane in self.views:
+                pane.display("waiting")
+            self.preview_pending = True
+            if phase == "idle":
+                self.primary.configure(state="disabled")
+            return
+        if self.preview_pending:
+            self.preview_pending = False
+            self.show_mapping(stream.indices)
+            if phase == "idle":
+                self.primary.configure(state="normal")
+        if packet is self._previous_pair:
+            return
+        self._previous_pair = packet
+        for role, pane in zip(VIEWS, self.views):
+            pane.display("live", packet[1][role])
+        self._frame_count += 1
+        if now-self._rate_since>=1:
+            self.preview_rate = round(self._frame_count/(now-self._rate_since))
+            self._rate_since, self._frame_count = now, 0
+
     def start(self):
+        if self.workspace.page not in ("collect", "test") or self.preview_pending or self.closing:
+            return
+        if self.preview is not None:
+            packet = self.preview.latest
+            if self.preview.stopping.is_set() or packet is None or time.monotonic()-packet[0] > .4:
+                return
         try:
             self.target = int(self.target_var.get())
             if self.target < 1:
@@ -341,6 +449,13 @@ class RecorderWindow:
         except ValueError:
             messagebox.showwarning("目标条数", "请输入正整数。", parent=self.root)
             return
+        if self.is_eval and self.endpoint.get() != LOCAL_ENDPOINT:
+            from settings import value
+            server = self.endpoint.get()
+            if server == SSH_ENDPOINT and self.deployment.get() == COTRAIN:
+                server = "ssh://" + value("cotrain_host", SSH_ENDPOINT[6:])
+            if not messagebox.askokcancel("远程推理", f"将向 {server} 发送双路画面和关节状态。请确认远端及工作区，预热后将连接并使能从臂。", parent=self.root):
+                return
         self.remote_options = tuple(var.get().strip() for var in (self.endpoint, self.deployment, self.semantics))
         if self.is_eval and not all(self.remote_options):
             messagebox.showwarning("远程服务", "请填写 GPU 服务地址、部署名和动作语义。", parent=self.root)
@@ -349,17 +464,29 @@ class RecorderWindow:
             messagebox.showwarning("设备正在使用", f"请先退出使用 {conflict[1]} 的采集进程（PID {conflict[0]}）。",
                                    parent=self.root)
             return
+        try:
+            indices = camera_indices()
+            if self.preview is not None and indices != self.preview.indices:
+                self.preview.stopping.set()
+                raise RuntimeError("相机编号已变更，请重新打开实时预览。")
+            if indices != self.camera_map:
+                self.show_mapping(indices)
+        except Exception as error:
+            self.show_mapping({})
+            messagebox.showwarning("相机核对失败", str(error), parent=self.root)
+            return
         prefix = "rollout_so101_" if self.is_eval else "so101_pick_place_top_wrist_"
-        self.folder = station.DATASETS / (prefix + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+        base = HERE / "rollouts" if self.is_eval else station.DATASETS
+        self.folder = base / (prefix + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
         self.saved_targets[self.is_eval] = self.target
         self.session.phase = "connecting"
         self.session.chunk_steps = self.dp_steps
         self.session.rtc_enabled = self.dp_rtc
         self.session.assisted_start = self.is_eval and self.assisted_start
-        self.worker = threading.Thread(target=self.record, name="SO101-recorder")
+        self.worker = threading.Thread(target=self.record, args=(self.preview,), name="SO101-recorder")
         self.worker.start()
 
-    def record(self):
+    def record(self, preview=None):
         session = self.session
         try:
             self.folder.parent.mkdir(parents=True, exist_ok=True)
@@ -373,8 +500,10 @@ class RecorderWindow:
                         import draccus
                         from lerobot.scripts import lerobot_record as native
 
-                        args = station.record_args(self.folder, station.selected_limit(), self.target)
+                        args = station.record_args(self.folder, station.selected_limit(), self.target,
+                                                   top_index=self.camera_map["top"], wrist_index=self.camera_map["wrist"])
                         cfg = draccus.parse(native.RecordConfig, args=args)
+                        print("Calibrated USB cameras", verify_config(cfg.robot.cameras), flush=True)
                         cfg.display_data = False  # This window displays both native capture streams.
                         if session.events["stop_recording"]:
                             return
@@ -385,10 +514,14 @@ class RecorderWindow:
                             endpoint, deployment, semantics = self.remote_options
                             if endpoint in (SSH_ENDPOINT, LOCAL_ENDPOINT):
                                 from so101_dp_rollout import run_dp_evaluation
-                                run_dp_evaluation(session, cfg, deployment, semantics)
+                                run_dp_evaluation(session, cfg, deployment, semantics, preview=preview)
                             else:
+                                if preview is not None:
+                                    preview.release_for_session()
                                 run_evaluation(session, evaluation_config(cfg, *self.remote_options))
                         else:
+                            if preview is not None:
+                                preview.release_for_session()
                             session.record_loop = native.record_loop
                             run(session=session, config=cfg, on_frame=session.sample)
                     except Exception:
@@ -400,6 +533,8 @@ class RecorderWindow:
         except BaseException as error:
             self.error = f"{type(error).__name__}：{error}"
         finally:
+            if preview is not None:
+                preview.stopping.set()
             session.phase = "failed" if self.error else "done"
 
     def advance(self):
@@ -426,8 +561,15 @@ class RecorderWindow:
         self.session.key("esc")
 
     def close(self):
+        if not self.workspace.prepare_close():
+            return
         if self.session.phase in ("idle", "done", "failed"):
-            self.root.destroy()
+            if self.preview is not None:
+                self.closing = True
+                self.preview.stopping.set()
+                self.root.withdraw()
+            else:
+                self.root.destroy()
         else:
             self.stop()
 
@@ -479,6 +621,16 @@ class RecorderWindow:
         self.count.configure(text=value)
         self.metric_label.configure(text=legend)
         self.detail.configure(text=detail)
+        self.workspace.sync(phase)
+        self.heading.configure(text="方块入杯" if self.is_eval else "双相机示范采集")
+        if self.is_eval:
+            self.selector.grid()
+            self.selector.configure(state="readonly" if phase == "idle" else "disabled")
+            label = next((k for k,v in MODES.items() if v == (self.endpoint.get(),self.deployment.get())), "自定义远程服务")
+            if self.selector.get() != label:
+                self.selector.set(label)
+        else:
+            self.selector.grid_remove()
         link = self.folder
         if phase == "failed" and link and link.with_suffix(".log").is_file():
             link = link.with_suffix(".log")
@@ -493,7 +645,7 @@ class RecorderWindow:
         start_tip = "从当前收起姿态开始（和采集一样）" + (
             "，先叠加一段辅助起步动作，再启动策略。" if self.assisted_start else "，直接启动策略。")
         labels = {
-            "idle": ("准备就绪", start_tip if self.is_eval else
+            "idle": ("准备就绪", "先选模型。连接会使能从臂，开始本轮测试后才运行策略。评分后会自动复位。" if self.is_eval else
                      "先将从臂摆到初始位置，每条结束后会自动返回。"),
             "connecting": ("正在连接", "正在连接 GPU 服务和从臂…" if self.is_eval else "正在连接主从臂和双相机…"),
             "setup": ("等待对齐", f"六个关节对齐并保持 {ALIGNMENT_HOLD_SECONDS:g} 秒，听到提示音后开始。"),
@@ -514,6 +666,18 @@ class RecorderWindow:
             "failed": ("采集中断", " ".join(self.error.split())[:160] or "请检查设备连接后重试。"),
         }
         title, tip = labels[phase]
+        if phase == "idle" and self.preview is not None:
+            if self.preview.stopping.is_set():
+                title, tip = "关闭预览", "正在释放相机。"
+            elif self.preview_pending:
+                title, tip = "打开相机", "正在核对顶部和腕部 USB 相机。"
+            else:
+                title = "实时预览" + (f" · {self.preview_rate} 帧/秒" if self.preview_rate else "")
+                tip = "仅相机预览，机械臂未连接。青色虚线跟随垫板，黄线固定在训练参考位置。" if self.is_eval else "仅相机预览，机械臂未连接。"
+        elif phase == "idle" and self.preview_error:
+            title,tip = "预览已停止", self.preview_error[:120]
+        if phase == "connecting" and self.preview is not None and not self.preview.stopping.is_set() and self.is_eval:
+            title, tip = "模型加载中", "预热后将自动连接并使能从臂，请勿进入工作区。"
         if self.is_eval and phase == "homing":
             title = s.return_stage or "复位"
             tip = {"success": "成功复位：合爪、竖直抬高，在高处一边后撤一边转回，再收臂回本轮起点。Esc 可立即停止。",
@@ -540,16 +704,26 @@ class RecorderWindow:
 
     def update_controls(self, phase, stopped, quick):
         idle = phase == "idle"
+        if idle:
+            self.preview_btn.pack(side="right", padx=3)
+        else:
+            self.preview_btn.pack_forget()
+        if self.is_eval:
+            self.mat_panel.grid()
+            self.views[0].mat = self.mat_panel
+        else:
+            self.mat_panel.grid_remove()
+            self.views[0].mat = None
+            self.views[0].canvas.delete("mat")
         finished = phase in ("done","failed")
+        if self.is_eval and (idle or finished):
+            self.mat_history_btn.pack(side="left",padx=(9,0))
+        else:
+            self.mat_history_btn.pack_forget()
         if self.is_eval and (idle or finished):
             self.teach_btn.pack(side="right")
         else:
             self.teach_btn.pack_forget()
-        for i, (tab, line) in enumerate(zip(self.modes,self.tab_lines)):
-            selected = i == int(self.is_eval)
-            color = INK if selected else MUTED
-            tab.configure(state="normal" if idle or finished else "disabled",fg=color,disabledforeground=color)
-            line.configure(bg=ACCENT if selected else WHITE)
         if idle:
             self.settings_btn.configure(text="推理与批次设置" if self.is_eval else "批次设置")
             self.settings_btn.pack(side="right")
@@ -559,7 +733,7 @@ class RecorderWindow:
             self.alignment_panel.grid()
         else:
             self.alignment_panel.grid_remove()
-        primary = {"idle":"连接推理服务" if self.is_eval else "开始采集", "await_trial":"开始本轮测试",
+        primary = {"idle":"连接模型和从臂" if self.is_eval else "开始采集", "await_trial":"开始本轮测试",
                    "done":"新建一批", "failed":"重新准备", "reset":"提前开录", "recording":"结束本条"}
         if self.is_eval:
             primary["recording"] = "结束本轮"
@@ -576,10 +750,12 @@ class RecorderWindow:
             self.drop_btn.pack(side="left",padx=(0,6))
             self.keep_btn.pack(side="left")
         elif phase in primary and (idle or finished or not stopped):
-            self.primary.configure(text=primary[phase], state="disabled" if phase == "reset" and not quick else "normal")
+            self.primary.configure(text=primary[phase], state="disabled" if self.preview_pending or (phase == "reset" and not quick) else "normal")
             self.primary.pack(side="left")
 
     def update_views(self, phase):
+        if self.preview is not None and phase in ("idle","connecting"):
+            return
         frames = self.images(phase)
         live_phase = phase in ("setup","recording","reset","ready","homing","assisting_start","await_trial")
         if frames is not None:
@@ -612,20 +788,32 @@ def main():
     root = tk.Tk()
     app = RecorderWindow(root)
     if "--policy-test" in sys.argv:
-        app.switch_mode(True)
+        app.workspace.select("test")
         if "--pi05" in sys.argv:
             app.endpoint.set(SSH_ENDPOINT)
             app.deployment.set(PI05)
             app.dp_rtc = True
             app.assisted_start = False
+        elif "--dp" in sys.argv:
+            app.deployment.set(TRIM)
+            app.dp_rtc = True
+        elif "--cotrain" in sys.argv:
+            app.endpoint.set(SSH_ENDPOINT)
+            app.deployment.set(COTRAIN)
+            app.dp_rtc = True
         elif "--remote-4090" in sys.argv:
             app.endpoint.set(SSH_ENDPOINT)
             app.deployment.set(FAST)
+        elif "--legacy-dp" in sys.argv:
+            app.deployment.set(LOCAL)
+            app.dp_rtc = True
         app.refresh()
         if "--teach-return" in sys.argv:
             root.after_idle(app.teach_return)
-        elif "--prepare-policy" in sys.argv:
-            root.after_idle(app.start)
+        elif "--check-cameras" in sys.argv:
+            root.after_idle(app.preview_cameras)
+    else:
+        app.workspace.select("collect" if "--collect" in sys.argv else "devices")
     root.mainloop()
 
 

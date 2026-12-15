@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import json
+import os
 import sys
 import time
 
@@ -23,7 +24,7 @@ from so101_cup_return import tip_position
 from so101_policy_sr import run_scored_trials
 
 JOINTS = tr.JOINTS
-DATA = HERE / "station/so101_pick_place_top_wrist_clean50"
+DATA = Path(os.environ.get("SO101_REAL_DATA", HERE / "station/so101_pick_place_top_wrist_clean50"))
 
 
 class Sim:

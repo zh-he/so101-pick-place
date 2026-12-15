@@ -1,0 +1,611 @@
+{
+  "table_z": -0.0506,
+  "sheet_rect_m": [
+    -0.22999999999999998,
+    -0.26,
+    0.6599999999999999,
+    0.7699999999999999
+  ],
+  "runs": [
+    {
+      "episode": 0,
+      "run": "ep00",
+      "block_xy": [
+        0.3465,
+        0.1044
+      ],
+      "pen_holder_xy": [
+        0.319,
+        0.2687
+      ]
+    },
+    {
+      "episode": 1,
+      "run": "ep01",
+      "block_xy": [
+        0.3033,
+        0.1448
+      ],
+      "pen_holder_xy": [
+        0.2815,
+        0.3406
+      ]
+    },
+    {
+      "episode": 2,
+      "run": "ep02",
+      "block_xy": [
+        0.2539,
+        0.0952
+      ],
+      "pen_holder_xy": [
+        0.3668,
+        0.2407
+      ]
+    },
+    {
+      "episode": 3,
+      "run": "ep03",
+      "block_xy": [
+        0.2699,
+        0.2281
+      ],
+      "pen_holder_xy": [
+        0.3731,
+        0.1037
+      ]
+    },
+    {
+      "episode": 4,
+      "run": "ep04",
+      "block_xy": [
+        0.2383,
+        0.2327
+      ],
+      "pen_holder_xy": [
+        0.3796,
+        0.1858
+      ]
+    },
+    {
+      "episode": 5,
+      "run": "ep05",
+      "block_xy": [
+        0.3941,
+        0.0618
+      ],
+      "pen_holder_xy": [
+        0.3374,
+        0.2445
+      ]
+    },
+    {
+      "episode": 6,
+      "run": "ep06",
+      "block_xy": [
+        0.2469,
+        0.1443
+      ],
+      "pen_holder_xy": [
+        0.3623,
+        0.0624
+      ]
+    },
+    {
+      "episode": 7,
+      "run": "ep07",
+      "block_xy": [
+        0.2691,
+        0.0823
+      ],
+      "pen_holder_xy": [
+        0.2586,
+        0.2382
+      ]
+    },
+    {
+      "episode": 8,
+      "run": "ep08",
+      "block_xy": [
+        0.3458,
+        0.0842
+      ],
+      "pen_holder_xy": [
+        0.3371,
+        0.2368
+      ]
+    },
+    {
+      "episode": 9,
+      "run": "ep09",
+      "block_xy": [
+        0.2246,
+        0.2187
+      ],
+      "pen_holder_xy": [
+        0.3298,
+        0.1523
+      ]
+    },
+    {
+      "episode": 10,
+      "run": "ep10",
+      "block_xy": [
+        0.3414,
+        0.1653
+      ],
+      "pen_holder_xy": [
+        0.3048,
+        0.2732
+      ]
+    },
+    {
+      "episode": 11,
+      "run": "ep11",
+      "block_xy": [
+        0.2828,
+        0.1422
+      ],
+      "pen_holder_xy": [
+        0.3627,
+        0.1812
+      ]
+    },
+    {
+      "episode": 12,
+      "run": "ep12",
+      "block_xy": [
+        0.2768,
+        0.1403
+      ],
+      "pen_holder_xy": [
+        0.2961,
+        0.2697
+      ]
+    },
+    {
+      "episode": 13,
+      "run": "ep13",
+      "block_xy": [
+        0.2717,
+        0.0364
+      ],
+      "pen_holder_xy": [
+        0.3459,
+        0.2275
+      ]
+    },
+    {
+      "episode": 14,
+      "run": "ep14",
+      "block_xy": [
+        0.3394,
+        0.0707
+      ],
+      "pen_holder_xy": [
+        0.3046,
+        0.2744
+      ]
+    },
+    {
+      "episode": 15,
+      "run": "ep15",
+      "block_xy": [
+        0.263,
+        0.165
+      ],
+      "pen_holder_xy": [
+        0.3517,
+        0.2034
+      ]
+    },
+    {
+      "episode": 16,
+      "run": "ep16",
+      "block_xy": [
+        0.3076,
+        0.0825
+      ],
+      "pen_holder_xy": [
+        0.286,
+        0.224
+      ]
+    },
+    {
+      "episode": 17,
+      "run": "ep17",
+      "block_xy": [
+        0.3415,
+        0.0403
+      ],
+      "pen_holder_xy": [
+        0.3062,
+        0.2779
+      ]
+    },
+    {
+      "episode": 18,
+      "run": "ep18",
+      "block_xy": [
+        0.268,
+        0.0656
+      ],
+      "pen_holder_xy": [
+        0.3853,
+        0.0976
+      ]
+    },
+    {
+      "episode": 19,
+      "run": "ep19",
+      "block_xy": [
+        0.3424,
+        0.0378
+      ],
+      "pen_holder_xy": [
+        0.3362,
+        0.1719
+      ]
+    },
+    {
+      "episode": 20,
+      "run": "ep20",
+      "block_xy": [
+        0.2787,
+        0.1027
+      ],
+      "pen_holder_xy": [
+        0.3626,
+        0.1979
+      ]
+    },
+    {
+      "episode": 21,
+      "run": "ep21",
+      "block_xy": [
+        0.2546,
+        0.1171
+      ],
+      "pen_holder_xy": [
+        0.3674,
+        0.1766
+      ]
+    },
+    {
+      "episode": 22,
+      "run": "ep22",
+      "block_xy": [
+        0.3305,
+        0.0594
+      ],
+      "pen_holder_xy": [
+        0.3118,
+        0.2334
+      ]
+    },
+    {
+      "episode": 23,
+      "run": "ep23",
+      "block_xy": [
+        0.2658,
+        0.1442
+      ],
+      "pen_holder_xy": [
+        0.2869,
+        0.3365
+      ]
+    },
+    {
+      "episode": 24,
+      "run": "ep24",
+      "block_xy": [
+        0.2494,
+        0.029
+      ],
+      "pen_holder_xy": [
+        0.3864,
+        0.0588
+      ]
+    },
+    {
+      "episode": 25,
+      "run": "ep25",
+      "block_xy": [
+        0.2726,
+        0.0665
+      ],
+      "pen_holder_xy": [
+        0.3559,
+        0.2333
+      ]
+    },
+    {
+      "episode": 26,
+      "run": "ep26",
+      "block_xy": [
+        0.2691,
+        0.2407
+      ],
+      "pen_holder_xy": [
+        0.3706,
+        0.1554
+      ]
+    },
+    {
+      "episode": 27,
+      "run": "ep27",
+      "block_xy": [
+        0.3781,
+        0.0404
+      ],
+      "pen_holder_xy": [
+        0.3595,
+        0.2262
+      ]
+    },
+    {
+      "episode": 28,
+      "run": "ep28",
+      "block_xy": [
+        0.3304,
+        0.0508
+      ],
+      "pen_holder_xy": [
+        0.3363,
+        0.2694
+      ]
+    },
+    {
+      "episode": 29,
+      "run": "ep29",
+      "block_xy": [
+        0.294,
+        0.1245
+      ],
+      "pen_holder_xy": [
+        0.3681,
+        0.1938
+      ]
+    },
+    {
+      "episode": 30,
+      "run": "ep30",
+      "block_xy": [
+        0.2987,
+        0.1195
+      ],
+      "pen_holder_xy": [
+        0.3056,
+        0.2665
+      ]
+    },
+    {
+      "episode": 31,
+      "run": "ep31",
+      "block_xy": [
+        0.2502,
+        0.0266
+      ],
+      "pen_holder_xy": [
+        0.3671,
+        0.1719
+      ]
+    },
+    {
+      "episode": 32,
+      "run": "ep32",
+      "block_xy": [
+        0.299,
+        0.0846
+      ],
+      "pen_holder_xy": [
+        0.2904,
+        0.2525
+      ]
+    },
+    {
+      "episode": 33,
+      "run": "ep33",
+      "block_xy": [
+        0.3092,
+        0.0682
+      ],
+      "pen_holder_xy": [
+        0.3566,
+        0.2303
+      ]
+    },
+    {
+      "episode": 34,
+      "run": "ep34",
+      "block_xy": [
+        0.3256,
+        0.0503
+      ],
+      "pen_holder_xy": [
+        0.3211,
+        0.2333
+      ]
+    },
+    {
+      "episode": 35,
+      "run": "ep35",
+      "block_xy": [
+        0.3013,
+        0.1647
+      ],
+      "pen_holder_xy": [
+        0.4083,
+        0.0905
+      ]
+    },
+    {
+      "episode": 36,
+      "run": "ep36",
+      "block_xy": [
+        0.2624,
+        0.0528
+      ],
+      "pen_holder_xy": [
+        0.3053,
+        0.1967
+      ]
+    },
+    {
+      "episode": 37,
+      "run": "ep37",
+      "block_xy": [
+        0.3014,
+        0.1056
+      ],
+      "pen_holder_xy": [
+        0.3615,
+        0.2366
+      ]
+    },
+    {
+      "episode": 38,
+      "run": "ep38",
+      "block_xy": [
+        0.3948,
+        0.0392
+      ],
+      "pen_holder_xy": [
+        0.3007,
+        0.2111
+      ]
+    },
+    {
+      "episode": 39,
+      "run": "ep39",
+      "block_xy": [
+        0.3905,
+        0.0484
+      ],
+      "pen_holder_xy": [
+        0.3096,
+        0.1842
+      ]
+    },
+    {
+      "episode": 40,
+      "run": "ep40",
+      "block_xy": [
+        0.2766,
+        0.1441
+      ],
+      "pen_holder_xy": [
+        0.3604,
+        0.0652
+      ]
+    },
+    {
+      "episode": 41,
+      "run": "ep41",
+      "block_xy": [
+        0.2914,
+        0.0238
+      ],
+      "pen_holder_xy": [
+        0.2798,
+        0.183
+      ]
+    },
+    {
+      "episode": 42,
+      "run": "ep42",
+      "block_xy": [
+        0.2293,
+        0.0801
+      ],
+      "pen_holder_xy": [
+        0.2886,
+        0.2347
+      ]
+    },
+    {
+      "episode": 43,
+      "run": "ep43",
+      "block_xy": [
+        0.3534,
+        0.0482
+      ],
+      "pen_holder_xy": [
+        0.3018,
+        0.2631
+      ]
+    },
+    {
+      "episode": 44,
+      "run": "ep44",
+      "block_xy": [
+        0.2828,
+        0.0552
+      ],
+      "pen_holder_xy": [
+        0.3152,
+        0.2092
+      ]
+    },
+    {
+      "episode": 45,
+      "run": "ep45",
+      "block_xy": [
+        0.3167,
+        0.0807
+      ],
+      "pen_holder_xy": [
+        0.3198,
+        0.2656
+      ]
+    },
+    {
+      "episode": 46,
+      "run": "ep46",
+      "block_xy": [
+        0.2973,
+        0.0509
+      ],
+      "pen_holder_xy": [
+        0.3266,
+        0.2076
+      ]
+    },
+    {
+      "episode": 47,
+      "run": "ep47",
+      "block_xy": [
+        0.2487,
+        0.051
+      ],
+      "pen_holder_xy": [
+        0.3543,
+        0.1682
+      ]
+    },
+    {
+      "episode": 48,
+      "run": "ep48",
+      "block_xy": [
+        0.351,
+        0.0548
+      ],
+      "pen_holder_xy": [
+        0.3116,
+        0.2842
+      ]
+    },
+    {
+      "episode": 49,
+      "run": "ep49",
+      "block_xy": [
+        0.2991,
+        0.0832
+      ],
+      "pen_holder_xy": [
+        0.3112,
+        0.2686
+      ]
+    }
+  ]
+}

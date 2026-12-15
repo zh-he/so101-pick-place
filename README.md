@@ -1,16 +1,93 @@
-# SO-101 双相机抓取与放置
+# SO-101 双相机抓放工作站
 
-用 SO-101 从桌垫上抓起方块，放入收纳容器。这里保存了双相机采集与审核程序、Diffusion Policy 和 π₀.₅ 的推理代码、训练参数，以及真机试验的轨迹与人工评分。采集和试验界面使用 Windows、Tkinter 和 LeRobot。
+让 SO-101 抓起紫色方块，放入黑色收纳杯。一个 Windows 窗口完成主从臂校准、双视角示范采集、相机标定和真机评测。策略可以在本机推理，也可以通过 SSH 在远端 GPU 上推理。
 
-| 俯视相机 | 腕部相机 |
+[启动工作站](SO101_Studio.cmd) · [真机示范视频](docs/SO101_demo_30_top_wrist.mp4) · [Real2Sim2Real 复现指南](real2sim2real/README.md) · [共训练逐次记录](evaluation/cotrain_trials.csv) · [历史评分](evaluation/scored_trials.csv)
+
+![策略测试页。左侧是顶部视角及垫板轮廓，右侧是腕部视角](docs/station-test.png)
+
+*工作站截图使用已录制的同步画面。青色虚线跟踪当前垫板，黄色轮廓表示选中的训练参考。叠加图只供观察，不写入模型输入。*
+
+## 真机结果
+
+**共训练 π₀.₅ 在 32 次已评分试次中成功 28 次（87.5%）。** 另有 5 次中断。评分由操作员在回放后给出，成功要求方块释放后留在杯内。复位单独记录。
+
+| 模型与检查点 | 训练数据 | 真机执行方式 | 成功 / 已评分 |
+| --- | --- | --- | ---: |
+| DP 60k，历史配置 | 50 条真机 | 相对位移辅助起步，DDIM-16，前缀 RTC | 11 / 27 |
+| DP 100k，历史配置 | 50 条真机 | 同上 | 8 / 12 |
+| π₀.₅ 10k | 50 条裁剪示范 | 纯策略起步，Flow-10，关闭 RTC | 6 / 10 |
+| π₀.₅ 10k | 同上 | 纯策略起步，Flow-10，引导式 RTC | 8 / 10 |
+| π₀.₅ 20k，联合训练 | 50 条真机和 500 条仿真 | 纯策略起步，Flow-10，引导式 RTC | 28 / 32 |
+| ACT Trim 100k | 50 条裁剪示范 | 本机，关闭 RTC | 待补测 |
+| DP Trim 100k | 50 条裁剪示范 | 本机，DDIM-16，前缀 RTC | 待补测 |
+
+表内各组每次执行 15 步。历史 DP 只取 `relative_success_boost` 组。测试时间、物体摆放、训练步数和起步方式有差异，表中数字无法单独证明联合训练带来了多少提升。
+
+12 月 15 日的联合训练测试共 8 个会话。按时间分组，前三个调试会话成功 1/2、中断 3 次，移动垫板前的下一批成功 10/10，移动后四批成功 17/20、中断 2 次。三个阶段均计入总数。每次启动都计入分母时，有明确成功记录的比例为 28/37（75.7%）。
+
+### 一次抓空和一次成功
+
+同一批次（15:36:54）连续两轮，先找到夹爪开度接近 22% 的时刻，再各向后取 20 帧。左图夹指接近合拢，右图仍夹着方块。开度来自关节状态，只能辅助定位抓取阶段的问题，不能换算为夹持力。
+
+| 第 1 轮，腕部第 217 帧，开度 3.1% | 第 2 轮，腕部第 236 帧，开度 19.5% |
 | --- | --- |
-| ![俯视](docs/episode24_top_native.png) | ![腕部](docs/episode24_wrist_native.png) |
+| ![未夹住](docs/grasp-153654-1.png) | ![抓住方块](docs/grasp-153654-2.png) |
 
-[示范视频](docs/SO101_demo_30_top_wrist.mp4) · [测试记录](evaluation/scored_trials.csv) · [相机标定脚本](calibration/so101_calibrate.py)
+## 启动与操作
+
+使用带 Tk 的 Windows Python 3.12 环境。下面的核对脚本只读文件。若只使用工作站，可跳过历史视频的 Git LFS 下载。
+
+```powershell
+python -m pip install -r requirements.txt
+python tools/verify_cotrain.py
+.\SO101_Studio.cmd
+```
+
+启动器优先使用 `SO101_STATION_PYTHON`，其次使用用户目录中名为 `lerobot` 的 Anaconda 环境，最后尝试当前 Python。打开界面只枚举设备。连接机械臂可能使能电机，先确认工作区、关节方向、校准文件和现场断电条件。软件停止键不能替代硬件断电。
+
+| 页面 | 操作 |
+| --- | --- |
+| [设备校准](docs/station-devices.png) | 核对两组串口和设备 ID，绑定顶部、腕部两台 USB 相机并保存。按需分别校准主臂和从臂。已有校准在重做前自动备份。未找到绑定设备时停止连接。 |
+| [示范采集](docs/station-collect.png) | 先实时预览，确认两路视角。设置目标条数，对齐主从臂，逐条示教、回放和保留或重录。输出到 `station/datasets/`。 |
+| [相机标定](docs/station-camera.png) | 使用 12 × 9 格普通棋盘，11 × 8 个内角点，实测格长 20 mm。分开采集两台内参。外参采集期间固定棋盘。每换一个验收板位都先拍顶部参考，再拍腕部。结果写入 `station/camera_sessions/`。 |
+| [策略测试](docs/station-test.png) | 在下拉框选本机或远程策略。设置执行步数、RTC 和辅助起步，核对画面后连接。点击开始本轮才执行。回放评分后按结果复位。录像、轨迹、评分写入 `station/rollouts/`。 |
+
+旧版 [7 × 5 ChArUco 命令行程序](calibration/legacy_charuco.py) 与 [A4 模板](calibration/so101_board_A4.pdf) 单独保留，不适用于当前普通棋盘流程。新标定批次不会自动覆盖仿真相机参数。
+
+### 模型与计算位置
+
+设备页将绑定写入本机的 `station/station.local.json`。可参照 [配置示例](station/station.example.json) 补充路径和 SSH 别名，保留已保存的相机字段。重启后生效。路径也可用对应的 `SO101_` 大写环境变量覆盖。SSH 使用本机已有的密钥和已核验的主机记录。远程推理会把双视角图像和关节状态发往选中的服务器，控制程序仍在采集机运行。
+
+| 选项 | 权重或服务位置 |
+| --- | --- |
+| 本机 ACT / DP Trim | `model_dir` 下的 `act_trimstart_100k/pretrained_model`、`dp_trimstart_100k/pretrained_model` |
+| 本机原版 DP | `legacy_model_dir/so101_dp_100k/pretrained_model`。两个模型根目录默认均为 `station/models` |
+| 远程真机 π₀.₅ / DP 60k | `ssh_host` 上用 `remote_python` 运行。π₀.₅ 用 `pi05_checkpoint`，DP 60k 用远端 `~/so101-models/dp-60k` |
+| 远程联合训练 π₀.₅ | `cotrain_host`、`cotrain_python`、`cotrain_checkpoint`。按需填写跳板机 `cotrain_via` 和 `cotrain_pythonpath`。权重目录需含配套处理器和 tokenizer |
+
+部署时把模型目录指向包含权重、配置和处理器的完整检查点。仓库中的 JSON 只描述训练和预处理。新训练的 ACT、DP Trim 和联合训练模型需要另备权重。本机推理解释器可用 `dp_python` 指定。
+
+```powershell
+# 只测试已配置的模型。使用合成观测，无需相机和串口
+python tools/check_studio.py act dp legacy
+python tools/check_studio.py pi05 cotrain
+python tools/check_studio.py dp60
+```
+
+## Real2Sim2Real
+
+依据 50 条示范分别重建桌面布局，使用 Real2Worlds2Real 的物体网格与 MuJoCo 生成双视角抓放。934 次规划和物理执行尝试保留 500 条成功轨迹。每条真机示范在合并时出现 3 次，得到 650 个训练条目，共 201,330 帧，其中真机帧占 24.26%。
+
+![第 4 号场景的真实与仿真抓放过程](docs/twin-04.jpg)
+
+*从上到下为顶部真机、顶部仿真、腕部真机、腕部仿真。各列按动作阶段对齐，非逐帧同步。*
+
+[50 组场景](real2sim2real/scenes) · [生成与训练命令](real2sim2real/README.md) · [标定与数据构成](real2sim2real/stats) · [联合训练配置](configs/pi05-cotrain-20k)
 
 ## 数据和模型
 
-采集、清洗、两个公开数据版本和 π₀.₅ 推理统一使用下面的任务指令。请保留小写和空格，末尾无标点。DP 只接收图像和关节状态。
+采集、清洗、两个公开数据版本和 π₀.₅ 推理统一使用下面的任务指令。请保留小写和空格，末尾无标点。ACT 和 DP 只接收图像和关节状态。
 
 ```text
 pick up the object and put it in the storage box
@@ -27,7 +104,7 @@ pick up the object and put it in the storage box
 
 训练配置保存在 [configs](configs)。其中的模型、数据和输出路径已改成可移植写法。历史中间检查点仅保留相关配置、程序和评测记录。这里未保存权重、优化器、随机数状态、私钥、令牌或工作站网络地址。
 
-## 离线检查
+## 下载与离线检查
 
 先安装 Git LFS 并拉取本仓库的视频。在包含 LeRobot 与 Feetech 支持的 Python 环境中运行。采集机的 LeRobot 版本为 0.7.0，不同版本中的 RTC 和 π₀.₅ 接口可能有差异。
 
@@ -42,6 +119,7 @@ python tools/verify_archive.py
 ```powershell
 python tools/fetch.py happinessss data
 python tools/fetch.py happinessss dp-100k
+python tests/test_studio.py
 python tests/test_home_gate.py
 python tests/test_reverse_return.py
 python tests/test_trial_reset.py
@@ -58,7 +136,7 @@ python -m rules.check_rules --data ../../../so101_pick_place_top_wrist_clean50
 Pop-Location
 ```
 
-100k 评测从本轮实测收起姿态开始，叠加一段成功起步的相对位移，随后由 DP 接管。RTC 通过前缀约束衔接两次预测。每轮结束后先由人评分，成功则合爪、抬高、后撤并收臂，失败则沿本轮实测路径倒放，最后恢复夹爪。推理与复位代码、起步参考轨迹及测试随模型一起下载。
+早期带规则的 DP 100k 评测从本轮实测收起姿态开始，叠加一段成功起步的相对位移，随后由 DP 接管。RTC 通过前缀约束衔接两次预测。每轮结束后先由人评分，成功则合爪、抬高、后撤并收臂，失败则沿本轮实测路径倒放，最后恢复夹爪。推理与复位代码、起步参考轨迹及测试随模型一起下载。
 
 在支持 π₀.₅ 的推理环境中，以下命令用裁剪版第一帧和上面的英文指令检查分词、相机映射、权重加载和输出。脚本按照全精度权重预留 22 GiB 空闲 CUDA 显存。原推理环境使用 LeRobot 0.6.2、PyTorch 2.7.1 和 Transformers 5.5.4。
 
@@ -68,16 +146,12 @@ python tools/fetch.py happinessss pi05-10k
 python tools/check_pi05.py --data station/so101_pick_place_top_wrist_clean50_trimstart_en
 ```
 
-## 工作站
+[清洗脚本](tools/clean_dual.py) 接收原始数据和一个尚不存在的输出目录，按末段稳定性裁剪、重建元数据并逐帧验证。已有真机数据可通过环境变量 `SO101_REAL_DATA` 指定给复位测试和单独的抓取复位示教功能。
 
-- [采集与审核](station/so101_review_gui.py) 支持逐条回看、接受或重录。相机、串口、机器人 ID、每步限幅在 [record_so101.py](station/record_so101.py) 和 [so101_follow_trial.py](station/so101_follow_trial.py) 中。录制数据留在本地。
-- [数据清洗](tools/clean_dual.py) 接收原始 50 条双相机数据目录与一个尚不存在的目标目录。它按末段稳定性裁剪、重建元数据并逐帧验证。
-- [策略推理](station/so101_dp60k.py) 支持本机 DP 和 SSH 工作站。若本机 DP 使用另一套环境，用 `SO101_DP_PYTHON` 指定其 Python 可执行文件。远端需提供 Python 和兼容的 LeRobot，设置 `SO101_SSH_HOST` 为自己的 SSH 别名，`SO101_REMOTE_PYTHON` 为远端解释器。模型通过远程进程加载。
-- [标定工具](calibration) 包含 A4 标定板与双相机标定代码。运行 `python calibration/so101_calibrate.py --help` 查看采集流程。文件不含这台机器的实测内外参。
-- 采集与评测前，请在当前硬件上确认串口、关节方向、相机顺序、标定和工作区。复位轨迹属于原工作站的特定布局。切勿直接将其应用到未经核对的设备。
-
-## 真机测试归档
+## 早期真机测试归档
 
 [evaluation/runs](evaluation/runs) 保留了 20 个有评分的会话及其原始视频分片、Parquet 和经过脱敏的评分文件。83 条落盘轨迹中有 75 条带结果，39 次成功、36 次失败。仅 [scored_trials.csv](evaluation/scored_trials.csv) 中的记录参与统计。表内的 session 和 episode_index 共同定位一条轨迹。部分批次包含中断或未评分的片段。
 
 测试覆盖多种起步方式、采样参数和延迟补偿配置。做策略比较前应按这些条件分组。原始测试记录仅限本私有仓库，未混入公开训练集。
+
+12 月 15 日的 [联合训练评分表](evaluation/cotrain_trials.csv) 单独保存了去除设备地址后的逐次结果、动作窗口、推理时间和复位状态。该批原视频和本机连接配置未上传。

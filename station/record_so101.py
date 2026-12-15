@@ -12,6 +12,7 @@ import time
 from datetime import datetime
 
 import psutil
+from settings import value
 from so101_episode_control import ARM_START_TOLERANCE, GRIPPER_START_TOLERANCE, QUICK_START_SECONDS, SETUP_SECONDS, play_cue
 from so101_follow_trial import BASE, joint_limits, run_trial, selected_limit
 
@@ -31,9 +32,9 @@ def record_args(root, shoulder=BASE, episodes=EPISODES_PER_BATCH, *, top_index=1
         for name, index in (("top", top_index), ("wrist", wrist_index))
     }
     return [
-        "--robot.type=so101_follower", "--robot.port=COM5", "--robot.id=follower_v4",
+        "--robot.type=so101_follower", "--robot.port=" + value("follower_port", "COM5"), "--robot.id=" + value("follower_id", "follower_v4"),
         f"--robot.max_relative_target={json.dumps(joint_limits(shoulder))}",
-        "--teleop.type=so101_leader", "--teleop.port=COM6", "--teleop.id=leader_v2",
+        "--teleop.type=so101_leader", "--teleop.port=" + value("leader_port", "COM6"), "--teleop.id=" + value("leader_id", "leader_v2"),
         f"--robot.cameras={json.dumps(cameras)}",
         "--display_data=true", "--play_sounds=false",
         f"--dataset.repo_id=local/{root.name}", f"--dataset.root={root}",
@@ -65,6 +66,7 @@ def close_standalone_preview():
 
 
 def conflicting_capture():
+    ports = [value("follower_port","COM5").upper(),value("leader_port","COM6").upper()]
     entries = {"lerobot-teleoperate", "lerobot-record", "lerobot_teleoperate", "lerobot_record",
                "so101_episode_control"}
     for process in psutil.process_iter(["name", "cmdline"]):
@@ -76,13 +78,13 @@ def conflicting_capture():
         if process.pid == os.getpid():
             continue
         if "--test-follow" in args and any(Path(arg).name.lower() == "record_so101.py" for arg in args[:5]):
-            return process.pid, "COM5/COM6"
+            return process.pid, "/".join(ports)
         commands = {Path(arg).name.lower().removesuffix(".exe").removesuffix(".py").split(".")[-1]
                     for arg in args[:5]}
         if commands & entries:
-            match = re.search(r"--(?:robot|teleop)\.port(?:=|\s+)(COM[56])\b", " ".join(args), re.I)
-            if match:
-                return process.pid, match.group(1).upper()
+            for port in re.findall(r"--(?:robot|teleop)\.port(?:=|\s+)(COM\d+)\b", " ".join(args), re.I):
+                if port.upper() in ports:
+                    return process.pid, port.upper()
     return None
 
 
@@ -143,7 +145,8 @@ def main():
         args = record_args(root, shoulder, options.episodes, top_index=options.top_index, wrist_index=options.wrist_index)
     except ValueError as exc:
         parser.error(str(exc))
-    print(f"任务：{TASK}\n主臂 COM6 / leader_v2，从臂 COM5 / follower_v4。")
+    print(f"任务：{TASK}\n主臂 {value('leader_port','COM6')} / {value('leader_id','leader_v2')}，"
+          f"从臂 {value('follower_port','COM5')} / {value('follower_id','follower_v4')}。")
     print(f"顶部相机 top = {options.top_index}，腕部相机 wrist = {options.wrist_index}，两路均为 640×480、30 fps。")
     print(f"本批 {options.episodes} 条，每条最多 60 秒，只保存到本机。")
     print("每条开录响低→高两声。轻按键盘 → 结束本条时响高→低两声，保存成功会另行显示。")

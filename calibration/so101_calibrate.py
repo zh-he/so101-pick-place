@@ -1,10 +1,11 @@
-"""Calibrate two USB cameras on a stock SO-101. Run from the LeRobot environment.
-
-Examples: python so101_calibrate.py capture top-intr --camera 0
-          python so101_calibrate.py solve
-All T_A_B matrices map column vectors from B to A. Lengths are metres.
-"""
-import argparse
+"""SO-101 • 双 USB 相机几何标定。平移采用米。只读从臂，永不发送目标关节位置。"""
+import os
+os.environ["OPENCV_OPENCL_RUNTIME"] = "disabled"
+from types import SimpleNamespace
+import re
+import tkinter as tk
+from tkinter import ttk, messagebox
+from datetime import datetime
 from contextlib import ExitStack
 from itertools import combinations
 import json
@@ -56,17 +57,64 @@ def forward_kinematics(degrees, mount):
     return result
 
 
-def board_model(square_mm):
-    side = square_mm / 1000
-    aruco = cv2.aruco
-    return aruco.CharucoBoard((7, 5), side, side * 18 / 25,
-                              aruco.getPredefinedDictionary(aruco.DICT_4X4_50))
+PATTERN = "chessboard_12x9"
+COLS, ROWS = 11, 8
+TOTAL = COLS*ROWS
+SQUARE = 20.0
+LABEL = "普通棋盘   12 × 9 格    /    11 × 8 内角点"
+def board_points(square_mm):
+    points = np.zeros((TOTAL, 3), np.float32)
+    points[:, :2] = np.mgrid[0:COLS, 0:ROWS].T.reshape(-1,2) * (square_mm/1000)
+    return points
+
+
+def order_corners(gray, raw):
+    # Use the board's parity to remove the 180-degree ambiguity across cameras.
+    # First row runs from the edge with black end squares toward the white edge.
+    p = raw.reshape(ROWS,COLS,2)
+    u, v = p[0,-1]-p[0,0], p[-1,0]-p[0,0]
+    if u[0]*v[1]-u[1]*v[0] < 0:
+        p = p[:,::-1]
+    # The cell between (0,0) and (1,1) is black when the outer top-left cell is black.
+    xy = (p[:-1,:-1] + p[:-1,1:] + p[1:,:-1] + p[1:,1:])/4
+    x, y = np.rint(xy).astype(int).transpose(2,0,1)
+    values = gray[y,x].astype(float)
+    even = np.indices(values.shape).sum(0)%2==0
+    contrast = np.median(values[~even])-np.median(values[even])
+    if abs(contrast)<25:
+        return None
+    if contrast < 0:
+        p = p[::-1,::-1]
+        values = values[::-1,::-1]
+    if np.mean((values[even] < np.median(values[~even])-8)) < .8:
+        return None
+    return np.ascontiguousarray(p.reshape(-1,2),dtype=np.float32)
+
+
+def detect(frame, precise=False):
+    gray = cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+    flags = cv2.CALIB_CB_ACCURACY if precise else 0
+    found, raw = cv2.findChessboardCornersSB(gray, (COLS,ROWS), flags=flags)
+    if not found:
+        return None
+    return order_corners(gray, raw)
+
+
+def draw(frame, points):
+    if points is None:
+        return
+    for pt in np.rint(points).astype(int):
+        cv2.circle(frame,tuple(pt),3,(32,41,29),-1,cv2.LINE_AA)
+        cv2.circle(frame,tuple(pt),2,(76,242,170),-1,cv2.LINE_AA)
+    origin = tuple(np.rint(points[0]).astype(int))
+    cv2.circle(frame,origin,6,(0,140,255),2,cv2.LINE_AA)
+    cv2.arrowedLine(frame,origin,tuple(np.rint(points[2]).astype(int)),(0,140,255),2,cv2.LINE_AA)
 
 
 def open_reader(args, stack):
     from lerobot.robots.so_follower import SO101Follower, SO101FollowerConfig
     robot = SO101Follower(SO101FollowerConfig(port=args.port, id=args.robot_id,
-                                               use_degrees=True, cameras={}))
+                                               use_degrees=True, cameras={}, disable_torque_on_disconnect=False))
     bus = robot.bus
     bus.connect()
     stack.callback(bus.disconnect, disable_torque=False)
@@ -74,108 +122,25 @@ def open_reader(args, stack):
         raise ValueError("从臂标定文件缺失或与舵机不匹配。请核对 --robot-id 和关节标定。")
 
     def read():
-        positions = bus.sync_read("Present_Position", JOINTS)
+        positions = robot.bus.sync_read("Present_Position", JOINTS)
         return np.array([positions[name] for name in JOINTS], dtype=float)
 
+    if any(bus.sync_read("Torque_Enable",normalize=False).values()):
+        raise ValueError("从臂仍有舵机上力。不要强推关节，请先按原工作站的流程安全结束控制。")
+    read()
     return read
-
-
-def capture(args):
-    import tkinter as tk
-    needs_arm = args.stage in ("wrist-hand", "wrist-check")
-    if needs_arm and not (args.port and args.robot_id):
-        raise ValueError(f"{args.stage} 需要 --port 和 --robot-id。")
-    folder = args.data / args.stage
-    folder.mkdir(parents=True, exist_ok=True)
-    model = board_model(25)  # Corner IDs and the marker-to-square ratio are scale-independent.
-    detector = cv2.aruco.CharucoDetector(model)
-    index = int(args.camera) if args.camera.isdecimal() else args.camera
-    with ExitStack() as stack:
-        camera = cv2.VideoCapture(index)
-        stack.callback(camera.release)
-        if not camera.isOpened():
-            raise ValueError(f"无法打开摄像头 {index}。检查设备号及其他占用摄像头的程序。")
-        camera.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
-        camera.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
-        read_joints = open_reader(args, stack) if needs_arm else None
-        window = tk.Tk()
-        window.title(f"SO-101  |  {args.stage}  |  {index}")
-        picture = tk.Label(window)
-        picture.pack()
-        status = tk.StringVar(value="空格保存当前样本，Q 或关闭窗口结束。")
-        tk.Label(window, textvariable=status).pack()
-        counter = len(list(folder.glob("*.npz")))
-
-        def get_frame():
-            ok, frame = camera.read()
-            if not ok:
-                raise ValueError("读取摄像头画面失败。")
-            actual = (frame.shape[1], frame.shape[0])
-            if actual != (args.width, args.height):
-                raise ValueError(f"设备实际尺寸 {actual}，请指定支持的 --width 和 --height。")
-            return frame
-
-        def detect(frame):
-            corners, ids, _, _ = detector.detectBoard(frame)
-            return corners, ids
-
-        def preview():
-            try:
-                frame = get_frame()
-                corners, ids = detect(frame)
-                if ids is not None:
-                    cv2.aruco.drawDetectedCornersCharuco(frame, corners, ids)
-                count = 0 if ids is None else len(ids)
-                cv2.putText(frame, f"{count}/24 corners   |   {counter} saved", (12, 27),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.65, (30, 130, 250), 2)
-                scale = min(1, 880 / frame.shape[1], 630 / frame.shape[0])
-                if scale < 1:
-                    frame = cv2.resize(frame, None, fx=scale, fy=scale)
-                ppm = cv2.imencode(".ppm", frame)[1].tobytes()
-                image = tk.PhotoImage(data=ppm, format="PPM")
-                picture.configure(image=image)
-                picture.image = image
-                window.after(25, preview)
-            except (ValueError, cv2.error) as exc:
-                status.set(str(exc))
-
-        def save(event=None):
-            nonlocal counter
-            try:
-                before = read_joints() if read_joints else np.empty(0)
-                for _ in range(4):  # Drain queued USB frames while the board and arm are stationary.
-                    frame = get_frame()
-                after = read_joints() if read_joints else before
-                if read_joints and np.max(np.abs(after - before)) > 0.5:
-                    raise ValueError("关节在曝光前后发生移动。扶稳从臂后再采。")
-                corners, ids = detect(frame)
-                if ids is None or len(ids) < 8 or model.checkCharucoCornersCollinear(ids):
-                    raise ValueError("有效角点不足。调整距离、角度或光照，让更多格子清晰可见。")
-                name = f"{time.time_ns()}-{uuid.uuid4().hex[:8]}"
-                temp = folder / (name + ".tmp")
-                with temp.open("wb") as handle:
-                    np.savez(handle, ids=ids.ravel(), pixels=corners.reshape(-1, 2),
-                             size=[args.width, args.height], q_deg=(before + after) / 2,
-                             device=args.camera, robot_id=args.robot_id or "",
-                             image_png=cv2.imencode(".png", frame)[1])
-                temp.replace(folder / (name + ".npz"))
-                counter += 1
-                status.set(f"已保存 {counter} 组，识别 {len(ids)} 个角点。")
-            except Exception as exc:
-                status.set(str(exc))
-
-        tk.Button(window, text="保存样本（空格）", command=save).pack()
-        window.bind("<space>", save)
-        window.bind("<KeyPress-q>", lambda event: window.destroy())
-        window.after(0, preview)
-        window.mainloop()
 
 
 def load_stage(folder, board_points, minimum):
     records = []
+    role = folder.name.split("-")[0]
     for file in sorted(folder.glob("*.npz")):
         with np.load(file, allow_pickle=False) as data:
-            records.append(dict(obj=board_points[data["ids"]], img=data["pixels"],
+            if "pattern" in data and str(data["pattern"]) != PATTERN:
+                raise ValueError("本批次的棋盘规格不一致。")
+            if "camera_key" in data and str(data["camera_key"]) != DEVICE_MATCH.get(role):
+                raise ValueError(f"{role} 设备与本批次不符，请恢复原绑定或新建批次。")
+            records.append(dict(stamp=file.stem, obj=board_points[data["ids"]], img=data["pixels"],
                                 size=tuple(int(n) for n in data["size"]), q=data["q_deg"],
                                 robot_id=str(data["robot_id"])))
     if len(records) < minimum:
@@ -277,10 +242,10 @@ def refine_hand_eye(arms, records, camera, hand, board):
 
 
 def solve(args):
-    obj = board_model(args.square_mm).getChessboardCorners()
+    obj = board_points(args.square_mm)
     params = {}
     data = {}
-    result = {"units": "metre", "transform_convention": "T_A_B maps points from B to A",
+    result = {"pattern": PATTERN, "units": "metre", "transform_convention": "T_A_B maps points from B to A",
               "mount_link": args.mount, "square_mm": args.square_mm}
     for role, stage, minimum in [("top", "top-ref", 3), ("wrist", "wrist-hand", 15)]:
         images = load_stage(args.data / (role + "-intr"), obj, 15)
@@ -288,6 +253,7 @@ def solve(args):
         if images[0]["size"] != data[role][0]["size"]:
             raise ValueError(f"{role} 内参与外参图像尺寸不一致。")
         K, D, result[role] = intrinsics(images)
+        result[role]["camera_key"] = DEVICE_MATCH.get(role)
         params[role] = K, D
         print(role, "内参留出图像 RMS (px):", np.round(result[role]["heldout_rms_px"], 2))
     if len({r["robot_id"] for r in data["wrist"]}) != 1:
@@ -318,14 +284,47 @@ def solve(args):
     tmp.write_text(json.dumps(result, indent=2, allow_nan=False), encoding="utf-8")
     tmp.replace(file)
     print("结果已保存到", file.resolve())
+    return result
+
+
+def group_checks(top, wrist):
+    """Each run of top observations followed by wrist observations is one board placement."""
+    events = [(r["stamp"], role, r) for role, records in (("top", top), ("wrist", wrist)) for r in records]
+    if not all(re.fullmatch(r"\d{8}_\d{6}_\d{6}", t) for t, _, _ in events):
+        if len(top) != 1:
+            raise ValueError("验收照片缺少采集时间，无法区分板位。请按板位分开数据。")
+        return [(top, wrist)]
+    if len({t for t, _, _ in events}) != len(events):
+        raise ValueError("验收时间重复，无法确认采集顺序。请核对数据。")
+    groups = []
+    for _, role, sample in sorted(events, key=lambda e:e[0]):
+        if role == "top":
+            if not groups or groups[-1][1]:
+                groups.append(([], []))
+            refs = groups[-1][0]
+            if refs:
+                # Reject a moved board within an uninterrupted burst of top images.
+                shift = np.linalg.norm(sample["img"] - refs[0]["img"], axis=1)
+                if np.median(shift) > 2.0:
+                    raise ValueError(f"板位 {len(groups)} 的顶部参考图不一致。请核对第 5 步，避免在同组内挪板。")
+            refs.append(sample)
+        elif not groups:
+            raise ValueError("有腕部验收照片早于第一张顶部参考。每个板位请先拍第 5 步，再拍第 6 步。")
+        else:
+            groups[-1][1].append(sample)
+    if not groups or not groups[-1][1]:
+        raise ValueError("最新板位还没有腕部验收样本。请保持棋盘不动，完成第 6 步。")
+    return groups
 
 
 def check_calibration(args):
     solved = json.loads((args.data / "calibration.json").read_text(encoding="utf-8"))
-    obj = board_model(solved["square_mm"]).getChessboardCorners()
+    obj = board_points(solved["square_mm"])
     boards = {}
     for role in ("top", "wrist"):
         intr = solved[role]
+        if intr.get("camera_key") and intr["camera_key"] != DEVICE_MATCH.get(role):
+            raise ValueError(f"{role} 相机已更换，需要重新标定。")
         K, D = np.array(intr["K"]), np.array(intr["D"])
         boards[role] = []
         for sample in load_stage(args.data / (role + "-check"), obj, 1):
@@ -339,48 +338,428 @@ def check_calibration(args):
                     raise ValueError("验收数据与标定时的 robot-id 不同。")
                 mount = forward_kinematics(sample["q"], solved["mount_link"])
                 base_camera = mount @ np.array(solved["T_mount_wristcam"])
-            boards[role].append(base_camera @ camera_board)
-    top = mean_pose(boards["top"])
-    for i, wrist in enumerate(boards["wrist"], start=1):
-        delta = np.linalg.inv(top) @ wrist
-        error = np.linalg.norm(obj @ delta[:3, :3].T + delta[:3, 3] - obj, axis=1)
-        deg = np.rad2deg(np.linalg.norm(cv2.Rodrigues(delta[:3, :3])[0]))
-        print(f"姿态 {i} | 板上各角点的双视角三维差异："
-              f"中位数 {1000*np.median(error):.1f} mm，最大 {1000*max(error):.1f} mm，"
-              f"板朝向差 {deg:.2f}°")
+            boards[role].append(dict(stamp=sample["stamp"],img=sample["img"],T=base_camera @ camera_board))
+    rows = []
+    groups = group_checks(boards["top"], boards["wrist"])
+    for group_id, (refs, views) in enumerate(groups, 1):
+        board_from_base = np.linalg.inv(mean_pose([r["T"] for r in refs]))
+        for wrist in views:
+            i = len(rows)+1
+            delta = board_from_base @ wrist["T"]
+            error = np.linalg.norm(obj @ delta[:3, :3].T + delta[:3, 3] - obj, axis=1)
+            deg = np.rad2deg(np.linalg.norm(cv2.Rodrigues(delta[:3, :3])[0]))
+            row = dict(pose=i, median_mm=float(1000*np.median(error)), max_mm=float(1000*max(error)), angle_deg=float(deg))
+            if len(groups)>1:
+                row["board_group"] = group_id
+            rows.append(row)
+            print(f"板位 {group_id} · 姿态 {i}    中位 {row['median_mm']:.1f} mm    最大 {row['max_mm']:.1f} mm    角差 {deg:.2f}°")
+    return rows
+
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "calib_data"
+sys.path.insert(0, str(ROOT.parent / "station"))
+from camera_pair import KEYS as DEVICE_MATCH, camera_indices
+from settings import value
+PORT, ROBOT_ID = value("follower_port","COM5"), value("follower_id","follower_v4")
+STEPS = {
+    "top-intr": ("顶部内参", 20, "手持板，整板入镜。先拍中央，再拍四角，交替改变远近、左右和前后倾斜。"),
+    "wrist-intr": ("腕部内参", 20, "相机保持原安装，拉开距离。让棋盘避开夹爪，换角度和位置，保持清晰。"),
+    "top-ref": ("顶部参考", 4, "把板固定在工作区，拍 3–5 张。从现在到腕部手眼采完，板、顶部相机与底座都不能动。"),
+    "wrist-hand": ("腕部手眼", 20, "只读从臂。板不动，托稳从臂，从不同方向看板，改变俯仰与侧向角度，停稳再拍。"),
+    "top-check": ("顶部验收", 2, "每次换板位都先拍 1–3 张顶部图，保持棋盘不动，再拍第 6 步。"),
+    "wrist-check": ("腕部验收", 4, "停稳后拍 3–5 个姿态。若移动棋盘，请回第 5 步拍新参考图，程序会按板位分组。")
+}
+MOUNTS = {"跟随夹爪翻腕": "gripper_frame_link", "固定在腕壳": "wrist_link"}
+
+
+def camera_index(role):
+    return camera_indices()[role]
+
+
+def write_json(path, payload):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False),encoding="utf-8")
+    tmp.replace(path)
+
+
+def stamp():
+    return datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+
+
+def connect_camera(role, stack):
+    idx = camera_index(role)
+    cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+    stack.callback(cap.release)
+    if not cap.isOpened():
+        raise ValueError("打开 USB 相机失败，请先关闭录制、策略测试及其他相机预览窗口，再点击左侧步骤。")
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH,640)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT,480)
+    cap.set(cv2.CAP_PROP_FPS,30)
+    if camera_index(role) != idx:
+        raise ValueError("打开期间相机编号变化，请重新连接。")
+    return idx,cap
+
+
+def read_frame(cap):
+    ok, frame=cap.read()
+    if not ok or frame is None or frame.shape[:2]!=(480,640):
+        raise ValueError("相机没有返回 640 × 480 画面。检查 USB 连接，再点左侧步骤重试。")
+    return frame
+
+
+def write_record(data, stage, frame, points, q, device):
+    for name in STAGES:
+        previous = next((data/name).glob("*.npz"),None)
+        if previous:
+            with np.load(previous, allow_pickle=False) as sample:
+                if "camera_key" in sample and str(sample["camera_key"]) != DEVICE_MATCH.get(name.split("-")[0]):
+                    raise ValueError("该批次已绑定其他相机，请新建批次。")
+                if str(sample["robot_id"]) not in ("", ROBOT_ID):
+                    raise ValueError("该批次的从臂 ID 已改变，请新建批次。")
+    folder=data/stage
+    folder.mkdir(exist_ok=True,parents=True)
+    file=folder/(stamp()+".npz")
+    temp=file.with_suffix(".tmp")
+    with temp.open("wb") as handle:
+        np.savez(handle,ids=np.arange(TOTAL,dtype=np.int32),pixels=points,size=[640,480],
+                 q_deg=q,robot_id=ROBOT_ID if len(q) else "",device=device,
+                 camera_key=DEVICE_MATCH[stage.split("-")[0]],pattern=PATTERN,
+                 image_png=cv2.imencode(".png",frame)[1])
+    temp.replace(file)
+    return file
+
+
+def run_intr(data, stage, mm):
+    records=load_stage(data/stage, board_points(mm),15)
+    _,_,res=intrinsics(records)
+    res.update(square_mm=mm,pattern=PATTERN,n=len(records),camera_key=DEVICE_MATCH[stage.split("-")[0]])
+    write_json(data/(stage+".json"),res)
+    return res
+
+
+def errors(res):
+    return "拟合 RMS %.3f px，留出图中位 RMS %.3f px" % (res["fit_rms_px"],np.median(res["heldout_rms_px"]))
+
+
+def run_solve(data,mount,mm):
+    result=solve(SimpleNamespace(data=data,mount=mount,square_mm=mm))
+    val=np.array(result["wrist_heldout_board_error_mm_deg"])
+    return ("顶部   "+errors(result["top"])+"\n腕部   "+errors(result["wrist"])+
+            "\n\n腕部留出姿态中，板原点误差中位数 %.1f mm，最大 %.1f mm。\n朝向偏差中位数 %.2f°。\n\n已写入 calibration.json。请换板位完成第 5、6 步验收。" %
+            (np.median(val[:,0]),val[:,0].max(),np.median(val[:,1])))
+
+
+def format_checks(rows):
+    lines=[]
+    for group_id in sorted({r.get("board_group",1) for r in rows}):
+        subset=[r for r in rows if r.get("board_group",1)==group_id]
+        med=np.median([r["median_mm"] for r in subset])
+        peak=max(r["max_mm"] for r in subset)
+        lines.append(f"板位 {group_id} · 姿态 {subset[0]['pose']}–{subset[-1]['pose']}    中位 {med:.2f} mm    最大 {peak:.2f} mm")
+        if len(rows)<=16:
+            lines.extend(f"姿态 {r['pose']}    中位 {r['median_mm']:.1f} mm    最大 {r['max_mm']:.1f} mm    角差 {r['angle_deg']:.2f}°" for r in subset)
+    return "\n".join(lines)+"\n\n逐姿态结果已写入 check.json。双相机一致性不能代替实际抓取精度。"
+
+
+def run_check(data):
+    rows=check_calibration(SimpleNamespace(data=data))
+    write_json(data/"check.json",rows)
+    return format_checks(rows)
+
+
+class Studio:
+    BG="#F1F5F6"
+    NAVY="#102F40"
+    INK="#162e42"
+    GREEN="#087762"
+
+    def __init__(self, win, data, start=True):
+        self.win,self.data=win,data
+        self.stack,self.cap,self.reader=ExitStack(),None,None
+        self.timer=None
+        self.stage=None
+        self.last_save=0
+        self.busy=False
+        self.data.mkdir(exist_ok=True,parents=True)
+        self.log=self.data/"status.log"
+        self.mm=tk.StringVar(value=str(SQUARE))
+        self.mount=tk.StringVar(value="选择腕部安装方式")
+        self.buttons={}
+        if isinstance(win, (tk.Tk, tk.Toplevel)):
+            win.title("SO-101   /   双相机标定    ·    "+data.name)
+            win.resizable(False,False)
+        win.configure(bg=self.BG)
+        self.h1=("Microsoft YaHei UI",13,"bold")
+        self.font=("Microsoft YaHei UI",10)
+        self.small=("Microsoft YaHei UI",9)
+        self.bold=("Microsoft YaHei UI",10,"bold")
+        def label(parent,text,**kw):
+            opts=dict(bg=self.BG,fg=self.INK,font=self.font,anchor="w",justify="left")
+            opts.update(kw)
+            return tk.Label(parent,text=text,**opts)
+        def button(parent,text,command,**kw):
+            opts=dict(bg="white",fg=self.INK,activebackground="#d2eee6",activeforeground=self.INK,
+                      font=self.font,padx=10,pady=5,relief="flat",bd=0,cursor="hand2",takefocus=False)
+            opts.update(kw)
+            return tk.Button(parent,text=text,command=command,**opts)
+        nav=tk.Frame(win,bg=self.BG,padx=16,pady=10)
+        nav.grid(row=0,column=0,sticky="ns")
+        label(nav,"相机标定",font=self.h1).pack(fill="x",pady=(0,6))
+        for i,s in enumerate(STAGES):
+            if i%2==0:
+                label(nav,("内参   ·   移动棋盘","外参   ·   固定棋盘","验收   ·   更换板位")[i//2],
+                      font=self.small,fg="#49677b").pack(fill="x",pady=(7,3))
+            b=button(nav,"",lambda st=s:self.select(st),width=21,anchor="w")
+            b.pack(fill="x",pady=2)
+            self.buttons[s]=b
+            if i==1:
+                button(nav,"计算当前相机内参",self.fit_intr,fg=self.GREEN).pack(fill="x",pady=2)
+            if i==3:
+                combo=ttk.Combobox(nav,textvariable=self.mount,values=list(MOUNTS),state="readonly",width=17,font=self.small)
+                combo.pack(fill="x",pady=4,ipady=2)
+                button(nav,"求解双相机参数",self.fit_all,fg=self.GREEN).pack(fill="x",pady=2)
+        button(nav,"验收误差",self.check,fg=self.GREEN).pack(fill="x",pady=2)
+        line=tk.Frame(nav,bg=self.BG)
+        line.pack(fill="x",pady=(12,4))
+        label(line,"格长（mm）",font=self.small).pack(side="left")
+        self.entry=ttk.Entry(line,textvariable=self.mm,width=8,font=self.font)
+        self.entry.pack(side="right")
+        label(nav,"数据批次   "+data.name[:15],font=self.small,fg="#49677b").pack(fill="x")
+        button(nav,"打开本批目录",lambda:os.startfile(self.data)).pack(fill="x",pady=(3,0))
+        body=tk.Frame(win,bg=self.BG,padx=0,pady=10)
+        body.grid(row=0,column=1,padx=(0,16),sticky="n")
+        self.title=label(body,"",font=self.h1)
+        self.title.pack(fill="x")
+        self.note=label(body,LABEL,font=self.small,fg="#486275")
+        self.note.pack(fill="x",pady=(2,5))
+        self.canvas=tk.Canvas(body,width=640,height=480,bg=self.NAVY,highlightthickness=0)
+        self.canvas.pack()
+        self.image=self.canvas.create_image(0,0,anchor="nw")
+        self.overlay=self.canvas.create_text(320,235,text="",fill="white",width=564,justify="center",font=self.h1)
+        self.status=label(body,"",font=self.bold,wraplength=628)
+        self.status.pack(fill="x",pady=(5,2))
+        bar=tk.Frame(body,bg=self.BG)
+        bar.pack(fill="x",pady=(1,0))
+        button(bar,"保存一张    Space",self.save,bg=self.GREEN,fg="white",font=self.bold).pack(side="left")
+        button(bar,"撤回上张",self.undo).pack(side="left",padx=6)
+        button(bar,"结束预览    Q",self.stop).pack(side="right")
+        self.count_label=label(bar,"",font=self.bold)
+        self.count_label.pack(side="left",padx=6)
+        win.bind("<space>",self.key)
+        win.bind("q",lambda e:self.stop())
+        win.bind("<Escape>",lambda e:self.stop())
+        if isinstance(win, (tk.Tk, tk.Toplevel)):
+            win.protocol("WM_DELETE_WINDOW",self.close)
+        self.refresh()
+        self.title.config(text="选择左侧步骤开始")
+        self.canvas.itemconfig(self.overlay,text="顶部与腕部相机按步骤独占使用")
+        if start:
+            win.after(120,lambda:self.select("top-intr"))
+
+    def report(self,msg,error=False):
+        self.status.config(text=msg,fg="#ac3e21" if error else self.GREEN)
+        with self.log.open("a",encoding="utf-8") as handle:
+            print(datetime.now().isoformat(timespec="seconds"),self.stage,msg,file=handle)
+
+    def key(self,event):
+        if self.win.focus_get()!=self.entry:
+            self.save()
+            return "break"
+
+    def samples(self,stage):
+        return sorted((self.data/stage).glob("*.npz"))
+
+    def refresh(self):
+        for i,(stage,b) in enumerate(self.buttons.items()):
+            name,target,_=STEPS[stage]
+            n=len(self.samples(stage))
+            active=stage==self.stage
+            b.config(text=f" {i+1}    {name}      {n:02} / {target:02}",
+                     bg=self.NAVY if active else "white",fg="white" if active else self.INK)
+
+    def stop(self):
+        if self.timer:
+            self.win.after_cancel(self.timer)
+            self.timer=None
+        self.reader=None
+        self.cap=None
+        self.stack.close()
+        self.stack=ExitStack()
+        self.canvas.itemconfig(self.image,image="")
+        self.canvas.itemconfig(self.overlay,text="相机已释放。点击左侧步骤继续。")
+        self.count_label.config(text="")
+        self.report("预览已停止，已保存的样本仍在本批目录中。")
+
+    def close(self):
+        self.stop()
+        self.win.destroy()
+
+    def select(self,stage):
+        if self.busy:
+            return
+        if stage in ("wrist-hand","wrist-check"):
+            if not messagebox.askokcancel("读取从臂角度","此步骤会只读从臂的关节。请先退出遥控和策略测试，确保从臂有支撑。不要强扳带力的关节。继续吗？"):
+                return
+        self.stop()
+        self.stage=stage
+        self.refresh()
+        self.win.focus_set()
+        name,target,hint=STEPS[stage]
+        self.note.config(text=hint)
+        self.title.config(text=f"{name}    /    {LABEL}")
+        self.canvas.itemconfig(self.overlay,text="正在连接 USB 相机…")
+        self.report("相机启动中，请稍候。")
+        self.win.update_idletasks()
+        try:
+            self.device,self.cap=connect_camera(stage.split("-")[0],self.stack)
+            if stage in ("wrist-hand","wrist-check"):
+                self.reader=open_reader(SimpleNamespace(port=PORT,robot_id=ROBOT_ID),self.stack)
+            self.canvas.itemconfig(self.overlay,text="")
+            self.report(f"相机 {self.device} 已连接。确认视角，角点齐全后停稳按空格。橙圈标出棋盘原点。")
+            self.title.config(text=f"{name}    /    USB {self.device}    ·    640 × 480    ·    {LABEL}")
+            self.preview()
+        except Exception as ex:
+            self.failed(ex)
+
+    def save(self):
+        if self.busy or self.cap is None or time.monotonic()-self.last_save<0.75:
+            return
+        self.busy=True
+        self.last_save=time.monotonic()
+        try:
+            q0=self.reader() if self.reader else np.empty(0)
+            f0=read_frame(self.cap)
+            for _ in range(3):
+                frame=read_frame(self.cap)
+            q1=self.reader() if self.reader else q0
+            if len(q0) and np.max(np.abs(q0-q1))>.5:
+                raise ValueError("关节仍在移动。托稳从臂再保存。")
+            pts=detect(frame,True)
+            p0=detect(f0)
+            if pts is None or p0 is None:
+                raise ValueError("未保存。请把棋盘四周都放进画面，避免反光、遮挡和虚焦。")
+            if np.median(np.linalg.norm(pts-p0,axis=1))>1.8:
+                raise ValueError("未保存。棋盘在移动，请停稳半秒后再按空格。")
+            files=self.samples(self.stage)
+            if self.stage.endswith("-intr") or self.reader:
+                for file in files:
+                    with np.load(file,allow_pickle=False) as d:
+                        if self.reader:
+                            similar=np.max(np.abs(d["q_deg"]-q0))<2
+                        else:
+                            similar=np.sqrt(np.mean(np.sum((d["pixels"]-pts)**2,axis=1)))<7
+                        if similar:
+                            raise ValueError("视角与已有样本太接近。换个位置或倾角后再保存。")
+            write_record(self.data,self.stage,frame,pts,(q0+q1)/2,self.device)
+            self.refresh()
+            n=len(files)+1
+            name,target,_=STEPS[self.stage]
+            hint="继续换角度和位置。" if n<target else "已达到建议数量，可继续补拍。"
+            if self.stage.endswith("intr") and n>=target:
+                hint="可点击「计算当前相机内参」。"
+            if self.stage.startswith("top-") and not self.stage.endswith("intr"):
+                hint="请保持板不动。"
+            self.report(f"已保存 {name} 第 {n} 张。"+hint)
+            self.win.bell()
+        except Exception as ex:
+            self.report(str(ex),True)
+        finally:
+            self.busy=False
+
+    def undo(self):
+        if self.stage is None or self.busy:
+            return
+        files=self.samples(self.stage)
+        if not files:
+            return
+        src=files[-1]
+        dest=self.data/"withdrawn"/self.stage
+        dest.mkdir(parents=True,exist_ok=True)
+        src.rename(dest/src.name)
+        self.refresh()
+        self.report("已将最新一张移到 withdrawn 目录。请重新计算相关参数。")
+
+    def measure(self):
+        x=float(self.mm.get())
+        if not np.isfinite(x) or x<=0:
+            raise ValueError("请填写一个格子的实测毫米数。")
+        return x
+
+    def run(self,action):
+        if self.busy:
+            return
+        self.busy=True
+        try:
+            self.report("正在计算，请稍候。")
+            self.win.update_idletasks()
+            result=action()
+            self.report(result.splitlines()[0])
+            messagebox.showinfo("标定结果",result)
+        except Exception as ex:
+            self.report("计算未完成，请核对样本与设置。",True)
+            messagebox.showerror("无法计算",str(ex))
+        finally:
+            self.busy=False
+
+    def fit_intr(self):
+        if self.stage not in STAGES[:2]:
+            messagebox.showinfo("内参","请先点选顶部内参或腕部内参。")
+            return
+        self.run(lambda:errors(run_intr(self.data,self.stage,self.measure()))+
+                 "\n结果已写入 "+self.stage+".json。请同时检查画面四周和各倾角的覆盖。")
+
+    def fit_all(self):
+        if self.mount.get() not in MOUNTS:
+            messagebox.showinfo("确认支架","请在左侧选择相机是否跟随夹爪翻腕。")
+            return
+        self.run(lambda:run_solve(self.data,MOUNTS[self.mount.get()],self.measure()))
+
+    def check(self):
+        self.run(lambda:run_check(self.data))
+
+
+    def failed(self,ex):
+        self.stop()
+        self.canvas.itemconfig(self.overlay,text=str(ex)[:300])
+        self.report("请检查设备后重新点击左侧步骤。",True)
+        with self.log.open("a",encoding="utf-8") as out:
+            print(str(ex),file=out)
+
+    def preview(self):
+        self.timer=None
+        if self.cap is None:
+            return
+        try:
+            frame=read_frame(self.cap)
+            p=detect(frame)
+            draw(frame,p)
+            seen=p is not None
+            label=f"{TOTAL} / {TOTAL}  角点" if seen else "请让整板清晰入镜"
+            self.count_label.config(text=label,fg=self.GREEN if seen else "#ae481a")
+            if getattr(self,"seen",None)!=seen:
+                self.seen=seen
+                with self.log.open("a",encoding="utf-8") as out:
+                    print(datetime.now().isoformat(timespec="seconds"),self.stage,label,file=out)
+            self.pic=tk.PhotoImage(data=cv2.imencode(".ppm",frame)[1].tobytes(),format="PPM")
+            self.canvas.itemconfig(self.image,image=self.pic)
+            self.timer=self.win.after(28,self.preview)
+        except Exception as ex:
+            self.failed(ex)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="mode", required=True)
-    cap = sub.add_parser("capture", help="采集单个阶段，空格保存，Q 结束")
-    cap.add_argument("stage", choices=STAGES)
-    cap.add_argument("--camera", required=True, help="OpenCV 设备序号或 Linux 设备路径")
-    cap.add_argument("--width", type=int, default=640)
-    cap.add_argument("--height", type=int, default=480)
-    cap.add_argument("--port", help="SO-101 follower 的串口")
-    cap.add_argument("--robot-id", help="已有的 follower 关节标定 ID")
-    fit = sub.add_parser("solve", help="求解内外参并输出留出样本的误差")
-    fit.add_argument("--square-mm", type=float, default=25, help="打印后的实测格长 (mm)")
-    fit.add_argument("--mount", choices=("gripper_frame_link", "wrist_link"),
-                     default="gripper_frame_link", help="选择与摄像头保持刚性连接的连杆")
-    check = sub.add_parser("check", help="用新板位的 top-check、wrist-check 样本验收")
-    for command in (cap, fit, check):
-        command.add_argument("--data", type=Path, default=Path("calib_data"),
-                             help="同一次标定使用同一目录，重新布置后用新目录")
-    args = parser.parse_args()
-    if args.mode == "capture":
-        capture(args)
-    elif args.mode == "solve":
-        if not np.isfinite(args.square_mm) or args.square_mm <= 0:
-            parser.error("格长必须是正数。")
-        solve(args)
-    else:
-        check_calibration(args)
+    win=tk.Tk()
+    win.withdraw()
+    previous=sorted(d for d in DATA.glob("*") if d.is_dir() and any(d.glob("*/*.npz")))
+    data=DATA/stamp()
+    if previous and messagebox.askyesno("继续上次采集？","要继续最近一批 "+previous[-1].name+" 吗？\n\n如更换了相机、调整过焦距或要重新采集，请点「否」新建一批。\n继续外参或验收时，同一组内的板位必须保持不变。"):
+        data=previous[-1]
+    Studio(win,data)
+    win.deiconify()
+    win.mainloop()
 
 
-if __name__ == "__main__":
-    try:
-        main()
-    except (ValueError, RuntimeError, ImportError, OSError, cv2.error) as error:
-        sys.exit(str(error))
+if __name__=="__main__":
+    main()

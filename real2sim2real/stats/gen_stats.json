@@ -1,0 +1,818 @@
+{
+  "episodes": 500,
+  "attempts": 934,
+  "frames": 152484,
+  "runs_ok": 50,
+  "runs_failed": [],
+  "per_run": [
+    {
+      "dataset": "parts/ep08/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep08",
+      "episodes": 10,
+      "frames": 2731,
+      "attempts": 13,
+      "failures": {
+        "missed the target": 3
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.769,
+      "run": "ep08",
+      "seconds": 409.5
+    },
+    {
+      "dataset": "parts/ep12/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep12",
+      "episodes": 10,
+      "frames": 2933,
+      "attempts": 11,
+      "failures": {
+        "missed the target": 1
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.909,
+      "run": "ep12",
+      "seconds": 413.0
+    },
+    {
+      "dataset": "parts/ep11/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep11",
+      "episodes": 10,
+      "frames": 2957,
+      "attempts": 14,
+      "failures": {
+        "missed the target": 4
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.714,
+      "run": "ep11",
+      "seconds": 450.3
+    },
+    {
+      "dataset": "parts/ep10/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep10",
+      "episodes": 10,
+      "frames": 3071,
+      "attempts": 17,
+      "failures": {
+        "missed the target": 6,
+        "no reachable grasp": 1
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.588,
+      "run": "ep10",
+      "seconds": 461.7
+    },
+    {
+      "dataset": "parts/ep01/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep01",
+      "episodes": 10,
+      "frames": 3183,
+      "attempts": 21,
+      "failures": {
+        "no reachable grasp": 8,
+        "missed the target": 3
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.476,
+      "run": "ep01",
+      "seconds": 488.1
+    },
+    {
+      "dataset": "parts/ep06/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep06",
+      "episodes": 10,
+      "frames": 2929,
+      "attempts": 16,
+      "failures": {
+        "missed the target": 6
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.625,
+      "run": "ep06",
+      "seconds": 510.5
+    },
+    {
+      "dataset": "parts/ep05/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep05",
+      "episodes": 10,
+      "frames": 3083,
+      "attempts": 18,
+      "failures": {
+        "missed the target": 7,
+        "no reachable grasp": 1
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.556,
+      "run": "ep05",
+      "seconds": 531.9
+    },
+    {
+      "dataset": "parts/ep09/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep09",
+      "episodes": 10,
+      "frames": 2945,
+      "attempts": 17,
+      "failures": {
+        "missed the target": 7
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.588,
+      "run": "ep09",
+      "seconds": 544.9
+    },
+    {
+      "dataset": "parts/ep00/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep00",
+      "episodes": 10,
+      "frames": 3154,
+      "attempts": 17,
+      "failures": {
+        "missed the target": 7
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.588,
+      "run": "ep00",
+      "seconds": 557.5
+    },
+    {
+      "dataset": "parts/ep03/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep03",
+      "episodes": 10,
+      "frames": 2999,
+      "attempts": 20,
+      "failures": {
+        "missed the target": 8,
+        "no reachable grasp": 2
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.5,
+      "run": "ep03",
+      "seconds": 617.2
+    },
+    {
+      "dataset": "parts/ep13/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep13",
+      "episodes": 10,
+      "frames": 3282,
+      "attempts": 19,
+      "failures": {
+        "missed the target": 9
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.526,
+      "run": "ep13",
+      "seconds": 647.4
+    },
+    {
+      "dataset": "parts/ep07/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep07",
+      "episodes": 10,
+      "frames": 2855,
+      "attempts": 22,
+      "failures": {
+        "missed the target": 12
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.455,
+      "run": "ep07",
+      "seconds": 688.2
+    },
+    {
+      "dataset": "parts/ep04/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep04",
+      "episodes": 10,
+      "frames": 3068,
+      "attempts": 23,
+      "failures": {
+        "missed the target": 13
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.435,
+      "run": "ep04",
+      "seconds": 722.9
+    },
+    {
+      "dataset": "parts/ep02/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep02",
+      "episodes": 10,
+      "frames": 3403,
+      "attempts": 22,
+      "failures": {
+        "missed the target": 12
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.455,
+      "run": "ep02",
+      "seconds": 783.1
+    },
+    {
+      "dataset": "parts/ep15/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep15",
+      "episodes": 10,
+      "frames": 2797,
+      "attempts": 16,
+      "failures": {
+        "missed the target": 6
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.625,
+      "run": "ep15",
+      "seconds": 500.9
+    },
+    {
+      "dataset": "parts/ep16/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep16",
+      "episodes": 10,
+      "frames": 2968,
+      "attempts": 16,
+      "failures": {
+        "missed the target": 6
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.625,
+      "run": "ep16",
+      "seconds": 509.2
+    },
+    {
+      "dataset": "parts/ep17/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep17",
+      "episodes": 10,
+      "frames": 2773,
+      "attempts": 20,
+      "failures": {
+        "missed the target": 10
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.5,
+      "run": "ep17",
+      "seconds": 585.8
+    },
+    {
+      "dataset": "parts/ep19/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep19",
+      "episodes": 10,
+      "frames": 2985,
+      "attempts": 17,
+      "failures": {
+        "missed the target": 7
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.588,
+      "run": "ep19",
+      "seconds": 544.8
+    },
+    {
+      "dataset": "parts/ep18/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep18",
+      "episodes": 10,
+      "frames": 2928,
+      "attempts": 19,
+      "failures": {
+        "missed the target": 9
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.526,
+      "run": "ep18",
+      "seconds": 579.0
+    },
+    {
+      "dataset": "parts/ep20/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep20",
+      "episodes": 10,
+      "frames": 3349,
+      "attempts": 18,
+      "failures": {
+        "missed the target": 8
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.556,
+      "run": "ep20",
+      "seconds": 601.3
+    },
+    {
+      "dataset": "parts/ep24/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep24",
+      "episodes": 10,
+      "frames": 3173,
+      "attempts": 15,
+      "failures": {
+        "missed the target": 5
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.667,
+      "run": "ep24",
+      "seconds": 507.9
+    },
+    {
+      "dataset": "parts/ep26/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep26",
+      "episodes": 10,
+      "frames": 3030,
+      "attempts": 13,
+      "failures": {
+        "missed the target": 3
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.769,
+      "run": "ep26",
+      "seconds": 432.7
+    },
+    {
+      "dataset": "parts/ep21/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep21",
+      "episodes": 10,
+      "frames": 3112,
+      "attempts": 20,
+      "failures": {
+        "missed the target": 10
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.5,
+      "run": "ep21",
+      "seconds": 629.9
+    },
+    {
+      "dataset": "parts/ep23/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep23",
+      "episodes": 10,
+      "frames": 3226,
+      "attempts": 30,
+      "failures": {
+        "no reachable grasp": 16,
+        "missed the target": 4
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.333,
+      "run": "ep23",
+      "seconds": 559.0
+    },
+    {
+      "dataset": "parts/ep14/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep14",
+      "episodes": 10,
+      "frames": 3064,
+      "attempts": 27,
+      "failures": {
+        "missed the target": 17
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.37,
+      "run": "ep14",
+      "seconds": 798.3
+    },
+    {
+      "dataset": "parts/ep27/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep27",
+      "episodes": 10,
+      "frames": 2997,
+      "attempts": 17,
+      "failures": {
+        "missed the target": 7
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.588,
+      "run": "ep27",
+      "seconds": 528.9
+    },
+    {
+      "dataset": "parts/ep22/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep22",
+      "episodes": 10,
+      "frames": 2969,
+      "attempts": 30,
+      "failures": {
+        "missed the target": 20
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.333,
+      "run": "ep22",
+      "seconds": 890.2
+    },
+    {
+      "dataset": "parts/ep25/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep25",
+      "episodes": 10,
+      "frames": 3252,
+      "attempts": 23,
+      "failures": {
+        "missed the target": 13
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.435,
+      "run": "ep25",
+      "seconds": 765.0
+    },
+    {
+      "dataset": "parts/ep28/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep28",
+      "episodes": 10,
+      "frames": 3253,
+      "attempts": 18,
+      "failures": {
+        "missed the target": 7,
+        "no reachable grasp": 1
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.556,
+      "run": "ep28",
+      "seconds": 636.9
+    },
+    {
+      "dataset": "parts/ep32/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep32",
+      "episodes": 10,
+      "frames": 2990,
+      "attempts": 15,
+      "failures": {
+        "missed the target": 5
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.667,
+      "run": "ep32",
+      "seconds": 492.8
+    },
+    {
+      "dataset": "parts/ep30/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep30",
+      "episodes": 10,
+      "frames": 3146,
+      "attempts": 16,
+      "failures": {
+        "missed the target": 6
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.625,
+      "run": "ep30",
+      "seconds": 513.0
+    },
+    {
+      "dataset": "parts/ep33/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep33",
+      "episodes": 10,
+      "frames": 3141,
+      "attempts": 14,
+      "failures": {
+        "missed the target": 4
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.714,
+      "run": "ep33",
+      "seconds": 487.5
+    },
+    {
+      "dataset": "parts/ep34/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep34",
+      "episodes": 10,
+      "frames": 3103,
+      "attempts": 16,
+      "failures": {
+        "missed the target": 6
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.625,
+      "run": "ep34",
+      "seconds": 507.1
+    },
+    {
+      "dataset": "parts/ep35/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep35",
+      "episodes": 10,
+      "frames": 2977,
+      "attempts": 17,
+      "failures": {
+        "missed the target": 7
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.588,
+      "run": "ep35",
+      "seconds": 517.8
+    },
+    {
+      "dataset": "parts/ep29/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep29",
+      "episodes": 10,
+      "frames": 3164,
+      "attempts": 23,
+      "failures": {
+        "missed the target": 13
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.435,
+      "run": "ep29",
+      "seconds": 755.7
+    },
+    {
+      "dataset": "parts/ep38/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep38",
+      "episodes": 10,
+      "frames": 3298,
+      "attempts": 29,
+      "failures": {
+        "no reachable grasp": 11,
+        "missed the target": 8
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.345,
+      "run": "ep38",
+      "seconds": 554.1
+    },
+    {
+      "dataset": "parts/ep39/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep39",
+      "episodes": 10,
+      "frames": 3019,
+      "attempts": 18,
+      "failures": {
+        "no reachable grasp": 4,
+        "missed the target": 4
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.556,
+      "run": "ep39",
+      "seconds": 490.3
+    },
+    {
+      "dataset": "parts/ep37/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep37",
+      "episodes": 10,
+      "frames": 3146,
+      "attempts": 19,
+      "failures": {
+        "missed the target": 9
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.526,
+      "run": "ep37",
+      "seconds": 628.6
+    },
+    {
+      "dataset": "parts/ep31/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep31",
+      "episodes": 10,
+      "frames": 3175,
+      "attempts": 23,
+      "failures": {
+        "missed the target": 13
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.435,
+      "run": "ep31",
+      "seconds": 759.9
+    },
+    {
+      "dataset": "parts/ep36/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep36",
+      "episodes": 10,
+      "frames": 3035,
+      "attempts": 22,
+      "failures": {
+        "missed the target": 12
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.455,
+      "run": "ep36",
+      "seconds": 668.5
+    },
+    {
+      "dataset": "parts/ep40/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep40",
+      "episodes": 10,
+      "frames": 2891,
+      "attempts": 15,
+      "failures": {
+        "missed the target": 5
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.667,
+      "run": "ep40",
+      "seconds": 458.8
+    },
+    {
+      "dataset": "parts/ep43/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep43",
+      "episodes": 10,
+      "frames": 2996,
+      "attempts": 13,
+      "failures": {
+        "missed the target": 3
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.769,
+      "run": "ep43",
+      "seconds": 390.9
+    },
+    {
+      "dataset": "parts/ep41/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep41",
+      "episodes": 10,
+      "frames": 2896,
+      "attempts": 22,
+      "failures": {
+        "missed the target": 12
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.455,
+      "run": "ep41",
+      "seconds": 610.2
+    },
+    {
+      "dataset": "parts/ep44/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep44",
+      "episodes": 10,
+      "frames": 2947,
+      "attempts": 19,
+      "failures": {
+        "missed the target": 9
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.526,
+      "run": "ep44",
+      "seconds": 505.3
+    },
+    {
+      "dataset": "parts/ep42/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep42",
+      "episodes": 10,
+      "frames": 3038,
+      "attempts": 19,
+      "failures": {
+        "missed the target": 9
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.526,
+      "run": "ep42",
+      "seconds": 528.9
+    },
+    {
+      "dataset": "parts/ep46/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep46",
+      "episodes": 10,
+      "frames": 2892,
+      "attempts": 16,
+      "failures": {
+        "missed the target": 6
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.625,
+      "run": "ep46",
+      "seconds": 420.9
+    },
+    {
+      "dataset": "parts/ep47/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep47",
+      "episodes": 10,
+      "frames": 2889,
+      "attempts": 15,
+      "failures": {
+        "missed the target": 5
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.667,
+      "run": "ep47",
+      "seconds": 413.5
+    },
+    {
+      "dataset": "parts/ep49/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep49",
+      "episodes": 10,
+      "frames": 3114,
+      "attempts": 14,
+      "failures": {
+        "missed the target": 4
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.714,
+      "run": "ep49",
+      "seconds": 388.9
+    },
+    {
+      "dataset": "parts/ep45/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep45",
+      "episodes": 10,
+      "frames": 3054,
+      "attempts": 20,
+      "failures": {
+        "missed the target": 10
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.5,
+      "run": "ep45",
+      "seconds": 532.1
+    },
+    {
+      "dataset": "parts/ep48/dataset",
+      "repo_id": "local/so101_station_sim_v1_ep48",
+      "episodes": 10,
+      "frames": 3104,
+      "attempts": 20,
+      "failures": {
+        "missed the target": 10
+      },
+      "appearance": {
+        "sheet": 10
+      },
+      "expert_success_rate": 0.5,
+      "run": "ep48",
+      "seconds": 522.3
+    }
+  ],
+  "expert_success_rate": 0.535
+}

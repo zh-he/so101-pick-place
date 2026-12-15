@@ -1,0 +1,274 @@
+{
+  "name": "so101_cotrain_v1",
+  "real_root": "so101_pick_place_top_wrist_clean50_trimstart_en",
+  "real_copies": 3,
+  "sim_gen_dir": "gen_v1",
+  "episodes": {
+    "real (with copies)": [
+      0,
+      149
+    ],
+    "sim": [
+      150,
+      649
+    ]
+  },
+  "frames": {
+    "real (with copies)": 48846,
+    "sim": 152484,
+    "total": 201330
+  },
+  "real_share_of_samples": 0.243,
+  "sim_parts": [
+    {
+      "twin_of_real_episode": 0,
+      "episodes": 10,
+      "frames": 3154
+    },
+    {
+      "twin_of_real_episode": 1,
+      "episodes": 10,
+      "frames": 3183
+    },
+    {
+      "twin_of_real_episode": 2,
+      "episodes": 10,
+      "frames": 3403
+    },
+    {
+      "twin_of_real_episode": 3,
+      "episodes": 10,
+      "frames": 2999
+    },
+    {
+      "twin_of_real_episode": 4,
+      "episodes": 10,
+      "frames": 3068
+    },
+    {
+      "twin_of_real_episode": 5,
+      "episodes": 10,
+      "frames": 3083
+    },
+    {
+      "twin_of_real_episode": 6,
+      "episodes": 10,
+      "frames": 2929
+    },
+    {
+      "twin_of_real_episode": 7,
+      "episodes": 10,
+      "frames": 2855
+    },
+    {
+      "twin_of_real_episode": 8,
+      "episodes": 10,
+      "frames": 2731
+    },
+    {
+      "twin_of_real_episode": 9,
+      "episodes": 10,
+      "frames": 2945
+    },
+    {
+      "twin_of_real_episode": 10,
+      "episodes": 10,
+      "frames": 3071
+    },
+    {
+      "twin_of_real_episode": 11,
+      "episodes": 10,
+      "frames": 2957
+    },
+    {
+      "twin_of_real_episode": 12,
+      "episodes": 10,
+      "frames": 2933
+    },
+    {
+      "twin_of_real_episode": 13,
+      "episodes": 10,
+      "frames": 3282
+    },
+    {
+      "twin_of_real_episode": 14,
+      "episodes": 10,
+      "frames": 3064
+    },
+    {
+      "twin_of_real_episode": 15,
+      "episodes": 10,
+      "frames": 2797
+    },
+    {
+      "twin_of_real_episode": 16,
+      "episodes": 10,
+      "frames": 2968
+    },
+    {
+      "twin_of_real_episode": 17,
+      "episodes": 10,
+      "frames": 2773
+    },
+    {
+      "twin_of_real_episode": 18,
+      "episodes": 10,
+      "frames": 2928
+    },
+    {
+      "twin_of_real_episode": 19,
+      "episodes": 10,
+      "frames": 2985
+    },
+    {
+      "twin_of_real_episode": 20,
+      "episodes": 10,
+      "frames": 3349
+    },
+    {
+      "twin_of_real_episode": 21,
+      "episodes": 10,
+      "frames": 3112
+    },
+    {
+      "twin_of_real_episode": 22,
+      "episodes": 10,
+      "frames": 2969
+    },
+    {
+      "twin_of_real_episode": 23,
+      "episodes": 10,
+      "frames": 3226
+    },
+    {
+      "twin_of_real_episode": 24,
+      "episodes": 10,
+      "frames": 3173
+    },
+    {
+      "twin_of_real_episode": 25,
+      "episodes": 10,
+      "frames": 3252
+    },
+    {
+      "twin_of_real_episode": 26,
+      "episodes": 10,
+      "frames": 3030
+    },
+    {
+      "twin_of_real_episode": 27,
+      "episodes": 10,
+      "frames": 2997
+    },
+    {
+      "twin_of_real_episode": 28,
+      "episodes": 10,
+      "frames": 3253
+    },
+    {
+      "twin_of_real_episode": 29,
+      "episodes": 10,
+      "frames": 3164
+    },
+    {
+      "twin_of_real_episode": 30,
+      "episodes": 10,
+      "frames": 3146
+    },
+    {
+      "twin_of_real_episode": 31,
+      "episodes": 10,
+      "frames": 3175
+    },
+    {
+      "twin_of_real_episode": 32,
+      "episodes": 10,
+      "frames": 2990
+    },
+    {
+      "twin_of_real_episode": 33,
+      "episodes": 10,
+      "frames": 3141
+    },
+    {
+      "twin_of_real_episode": 34,
+      "episodes": 10,
+      "frames": 3103
+    },
+    {
+      "twin_of_real_episode": 35,
+      "episodes": 10,
+      "frames": 2977
+    },
+    {
+      "twin_of_real_episode": 36,
+      "episodes": 10,
+      "frames": 3035
+    },
+    {
+      "twin_of_real_episode": 37,
+      "episodes": 10,
+      "frames": 3146
+    },
+    {
+      "twin_of_real_episode": 38,
+      "episodes": 10,
+      "frames": 3298
+    },
+    {
+      "twin_of_real_episode": 39,
+      "episodes": 10,
+      "frames": 3019
+    },
+    {
+      "twin_of_real_episode": 40,
+      "episodes": 10,
+      "frames": 2891
+    },
+    {
+      "twin_of_real_episode": 41,
+      "episodes": 10,
+      "frames": 2896
+    },
+    {
+      "twin_of_real_episode": 42,
+      "episodes": 10,
+      "frames": 3038
+    },
+    {
+      "twin_of_real_episode": 43,
+      "episodes": 10,
+      "frames": 2996
+    },
+    {
+      "twin_of_real_episode": 44,
+      "episodes": 10,
+      "frames": 2947
+    },
+    {
+      "twin_of_real_episode": 45,
+      "episodes": 10,
+      "frames": 3054
+    },
+    {
+      "twin_of_real_episode": 46,
+      "episodes": 10,
+      "frames": 2892
+    },
+    {
+      "twin_of_real_episode": 47,
+      "episodes": 10,
+      "frames": 2889
+    },
+    {
+      "twin_of_real_episode": 48,
+      "episodes": 10,
+      "frames": 3104
+    },
+    {
+      "twin_of_real_episode": 49,
+      "episodes": 10,
+      "frames": 3114
+    }
+  ]
+}

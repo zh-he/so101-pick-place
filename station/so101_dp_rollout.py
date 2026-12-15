@@ -1,4 +1,4 @@
-"""Trial control for the station's two-observation, six-joint Diffusion Policy."""
+"""SO-101 scored trials for ACT, DP and remote pi0.5. Existing station safeguards apply."""
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -6,9 +6,10 @@ from contextlib import ExitStack
 
 import numpy as np
 
-from so101_dp60k import FAST, ORIGINAL, LOCAL, LOCAL8, LOCAL_ENDPOINT, JOINTS, SSH_ENDPOINT, PI05, PI05_TASK, connect_policy
+from so101_dp60k import COTRAIN, FAST, ORIGINAL, LOCAL8, TRIM, ACT, LOCAL, LOCAL_ENDPOINT, JOINTS, SSH_ENDPOINT, PI05, PI05_TASK, connect_policy
 from so101_episode_control import positions
 from so101_policy_sr import SEMANTICS, run_scored_trials
+from camera_pair import verify_config, verify_indices
 
 
 def run_dp_take(session, cfg, robot, dataset, pool, predict, fast):
@@ -114,31 +115,40 @@ def run_dp_take(session, cfg, robot, dataset, pool, predict, fast):
                 robot.send_action(hold)
 
 
-def run_dp_evaluation(session, cfg, deployment, semantics):
+def run_dp_evaluation(session, cfg, deployment, semantics, *, preview=None):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     from lerobot.robots.so_follower import SO101Follower
     from lerobot.utils.feature_utils import hw_to_dataset_features
 
-    if deployment not in (FAST, ORIGINAL, LOCAL, LOCAL8, PI05) or semantics != SEMANTICS:
-        raise ValueError(f"请检查部署名 {deployment} 和已标定的绝对关节位置动作配置。")
-    pi05 = deployment == PI05
+    if deployment not in (FAST, ORIGINAL, LOCAL, LOCAL8, PI05, COTRAIN, ACT, TRIM) or semantics != SEMANTICS:
+        raise ValueError("未知策略或动作单位。")
+    pi05 = deployment in (PI05, COTRAIN)
     limit = 50 if pi05 else 15
     if not 1 <= session.chunk_steps <= limit:
         raise ValueError(f"每次执行步数须为 1–{limit}。")
     fast = deployment != ORIGINAL
-    local = deployment in (LOCAL, LOCAL8)
+    local = deployment in (LOCAL, LOCAL8, ACT, TRIM)
+    act = deployment == ACT
+    if act and session.rtc_enabled:
+        raise ValueError("ACT 不使用 RTC。")
+    options = dict(local=local, act=act, trim=deployment == TRIM, cotrain=deployment == COTRAIN,
+                   pi05=pi05, rtc=session.rtc_enabled, ddim_steps=8 if deployment == LOCAL8 else 16,
+                   output_steps=session.chunk_steps if pi05 or act else max(8, session.chunk_steps))
     with ExitStack() as stack:
-        predict, info = stack.enter_context(connect_policy(fast, session.shutdown.is_set, local=local,
-                                                          ddim_steps=8 if deployment == LOCAL8 else 16,
-                                                          rtc=session.rtc_enabled,
-                                                          output_steps=session.chunk_steps if pi05 else max(8,session.chunk_steps),
-                                                          **({"pi05": True} if pi05 else {})))
+        predict, info = stack.enter_context(connect_policy(fast, session.shutdown.is_set, **options))
         session.rtc_mode = info.get("rtc_mode", "prefix_inpainting" if session.rtc_enabled else "off")
         warm = {**dict.fromkeys(JOINTS, 0.), **{c: np.zeros((480,640,3),np.uint8) for c in ("top","wrist")}}
         first = predict((warm, warm), 45)
         if session.rtc_mode == "guided" and session.chunk_steps > 1:
             overlap = min(4, session.chunk_steps // 2)
             predict((warm, warm), 45, first[-overlap:].tolist())
+        if session.shutdown.is_set():
+            return
+        # Keep the UI camera-only feed alive throughout model loading and warmup.
+        if preview is not None:
+            preview.release_for_session()
+        # Re-enumerate after closing the preview and before opening hardware.
+        indices = verify_config(cfg.robot.cameras)
         if session.shutdown.is_set():
             return
         robot = SO101Follower(cfg.robot)
@@ -152,6 +162,7 @@ def run_dp_evaluation(session, cfg, deployment, semantics):
                 robot.bus.disconnect()
             raise
         stack.callback(robot.disconnect)
+        verify_indices(indices)
         if not robot.is_calibrated or tuple(robot.action_features) != JOINTS or not cfg.robot.use_degrees:
             raise RuntimeError(f"从臂标定、关节顺序或单位与 {deployment} 不匹配。")
         session.robot = robot
@@ -169,6 +180,10 @@ def run_dp_evaluation(session, cfg, deployment, semantics):
                        artifact=info["checkpoint"], sampler=info["sampler"],
                        gpu=info.get("gpu"), execution_steps=session.chunk_steps, model_horizon=info.get("horizon",16),
                        rtc=session.rtc_mode)
+        service.update(n_obs_steps=1 if pi05 or act else 2, camera_indices=indices)
+        if deployment == COTRAIN:
+            from settings import value
+            service["endpoint"] = "ssh://" + value("cotrain_host", SSH_ENDPOINT[6:])
         if pi05:
             service.update(task_prompt=PI05_TASK, n_obs_steps=1)
             ds.single_task = PI05_TASK

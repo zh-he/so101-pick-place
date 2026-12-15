@@ -177,7 +177,7 @@ def show_teaching(parent, station):
     cameras.pack(fill="both",expand=True,pady=12)
     views = []
     for i, name in enumerate(("顶部相机","腕部相机"),1):
-        pane = CameraPane(cameras,name,i)
+        pane = CameraPane(cameras,name,"—")
         pane.pack(side="left",fill="both",expand=True,padx=3)
         views.append(pane)
     status = tk.Label(window, anchor="w", wraplength=880, justify="left", bg=PAPER,fg=MUTED,font=(FONT,11))
@@ -196,7 +196,11 @@ def show_teaching(parent, station):
             from lerobot.scripts.lerobot_record import RecordConfig
             from lerobot.robots.so_follower import SO101Follower
             from lerobot.teleoperators.so_leader import SO101Leader
-            cfg = draccus.parse(RecordConfig, args=station.record_args(ROUTES,station.selected_limit(),1))
+            from camera_pair import camera_indices, verify_config
+            indices = camera_indices()
+            cfg = draccus.parse(RecordConfig, args=station.record_args(
+                ROUTES, station.selected_limit(), 1, top_index=indices["top"], wrist_index=indices["wrist"]))
+            verify_config(cfg.robot.cameras)
             home, source = policy_home()
             with ExitStack() as stack:
                 leader, robot = SO101Leader(cfg.teleop), SO101Follower(cfg.robot)
