@@ -28,6 +28,7 @@ runs/
 
 station/station.local.*
 station/rollouts/
+station/rua_sessions/
 station/camera_sessions/
 station/calibration_backups/
 station/return_demonstrations/

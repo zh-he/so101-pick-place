@@ -15,18 +15,24 @@ from lerobot.policies.factory import make_pre_post_processors
 from lerobot.policies.pi05.configuration_pi05 import PI05Config
 from lerobot.policies.pi05.modeling_pi05 import PI05Policy
 from lerobot.policies.rtc.configuration_rtc import RTCConfig
-import lerobot.policies.pi05.processor_pi05  # register the checkpoint's state tokenizer
+import lerobot.policies.pi05.processor_pi05  # noqa: F401 - register the checkpoint's state tokenizer
 
 checkpoint = Path.home() / "so101-models/pi05-10k"
 if "--checkpoint" in sys.argv:
     checkpoint = Path(sys.argv[sys.argv.index("--checkpoint") + 1]).expanduser()
 steps = int(sys.argv[sys.argv.index("--output-steps") + 1])
+if not (checkpoint / "config.json").is_file() and (checkpoint / "pretrained_model").is_dir():
+    checkpoint = checkpoint / "pretrained_model"
 settings = json.loads((checkpoint / "config.json").read_text())
 if settings.pop("type") != "pi05":
     raise ValueError("Expected a pi05 checkpoint")
 # Older LeRobot builds configure the tokenizer entirely through the processor.
 if "text_tokenizer_name" not in {field.name for field in fields(PI05Config)}:
     settings.pop("text_tokenizer_name", None)
+if "--inference-steps" in sys.argv:
+    settings["num_inference_steps"] = int(sys.argv[sys.argv.index("--inference-steps") + 1])
+    if not 1 <= settings["num_inference_steps"] <= 100:
+        raise ValueError("Invalid flow step count")
 config = draccus.decode(PI05Config, settings)
 rtc = "--rtc" in sys.argv
 if rtc:

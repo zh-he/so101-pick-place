@@ -10,6 +10,7 @@ import traceback
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from tkinter import messagebox, ttk
 
 
@@ -21,18 +22,44 @@ from so101_episode_control import (
     ALIGNMENT_HOLD_SECONDS, JOINTS, QUICK_START_SECONDS, SETUP_SECONDS, EpisodeControl, positions, run,
 )
 from so101_alignment_view import AlignmentPanel
-from so101_station_view import ACCENT, CameraPane, FONT, INK, LINE, MUTED, PAPER, WHITE, arm_mark, edit_settings, set_theme
+from dataclasses import replace
+from so101_station_view import CameraPane
+from policy_dialog import edit_settings
+from studio_theme import ACCENT, FONT, INK, MUTED, PAPER, WHITE, icon, set_theme
+from policy_options import NEW_POLICY, load_policies, update_policy
+from policy_options import Options, default_path, LANGUAGE, remember_directory
+from act_ensemble import DEFAULT_INTERVAL
 from so101_return import align_for_trial, reverse_return
 from so101_trial_reset import REST_POSE, failure_reset, return_to_rest as fold_to_rest, success_reset
 from so101_policy_sr import SEMANTICS, evaluation_config, run_evaluation
-from so101_dp60k import TRIM, COTRAIN, FAST, ACT, SSH_ENDPOINT, LOCAL, LOCAL_ENDPOINT, PI05
+from so101_dp60k import TRIM, COTRAIN, FAST, ACT, ACT60, ACT_MODELS, WORKER_ENDPOINTS, LOCAL, LOCAL_ENDPOINT, PI05
+from settings import save_values, value as station_value
 from camera_pair import LivePreview, camera_indices, verify_config
-from mat_panel import MatPanel
 
-TITLE = "SO-101   /   抓放实验工作站"
+TITLE = "SO101实验工作台"
 VIEWS = ("top", "wrist")
 TARGET = station.EPISODES_PER_BATCH
 REVIEW_STRIDE = 6
+
+
+def collection_directory(path):
+    """Check the specific parent before connecting any hardware. Only create the built-in default."""
+    if not str(path).strip():
+        raise ValueError("请选择示范保存目录。")
+    base = Path(path).expanduser()
+    if not base.is_absolute():
+        raise ValueError("请填写完整的保存路径。")
+    if base == station.DATASETS:
+        base.mkdir(parents=True, exist_ok=True)
+    if not base.is_dir():
+        raise ValueError(f"保存目录不可用，请重新选择文件夹。{base}")
+    try:
+        with NamedTemporaryFile(dir=base, prefix=".so101-write-") as test:
+            test.write(b"ok")
+            test.flush()
+    except OSError as error:
+        raise ValueError(f"无法写入保存目录，请选择其他文件夹。{error}") from error
+    return base
 
 
 class ReviewSession(EpisodeControl):
@@ -63,6 +90,7 @@ class ReviewSession(EpisodeControl):
         self.evaluating = False
         self.chunk_steps = 8
         self.rtc_enabled = True
+        self.act_ensemble = False
 
     def key(self, name):
         if name in ("esc", "q"):
@@ -195,13 +223,18 @@ class RecorderWindow:
         self.closing = False
         self.error = ""
         self.folder = None
+        self.collection_dir = Path(station_value("collection_dir") or station.DATASETS)
         self.is_eval = False
         self.target = TARGET
         self.target_var = tk.StringVar(value=str(TARGET))
-        self.endpoint = tk.StringVar(value=LOCAL_ENDPOINT)
-        self.deployment = tk.StringVar(value=ACT)
+        initial = COTRAIN if station_value("default_policy") == "cotrain" else ACT
+        self.endpoint = tk.StringVar(value=next(host for host,model in MODES.values() if model == initial))
+        self.deployment = tk.StringVar(value=initial)
+        self.profiles = {}
+        self.policies = load_policies()
+        self.active_policy = None
         self.dp_steps = 15
-        self.dp_rtc = False
+        self.dp_rtc = initial not in ACT_MODELS
         self.assisted_start = False
         self.semantics = tk.StringVar(value=SEMANTICS)
         self.shown_attempt = 0
@@ -214,41 +247,42 @@ class RecorderWindow:
         self.output_link = None
         self.settings_window = None
         self._refresh_job = None
+        root.bind("<Destroy>", self._cancel_refresh, add="+")
         set_theme(root)
         root.configure(bg=PAPER)
         screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
         width, height = min(1190, screen_w - 44), min(825, screen_h - 82)
         root.geometry(f"{width}x{height}")
-        root.minsize(min(670, width), min(420, height))
+        root.minsize(min(990, width), min(664, height))
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
 
         self.workspace = Workspace(self)
         nav = self.workspace.actions
-        self.settings_btn = ttk.Button(nav, text="批次设置", style="Nav.TButton", command=self.settings)
-        self.preview_btn = ttk.Button(nav, text="实时预览", style="Nav.TButton", command=self.preview_cameras)
-        self.teach_btn = ttk.Button(nav, text="示教抓取与复位", style="Nav.TButton", command=self.teach_return)
-        self.settings_btn.pack(side="right")
-
-
-        body = self.body = tk.Frame(root, bg=PAPER, padx=22, pady=10)
+        self.preview_btn = ttk.Button(nav, text="实时预览", style="Soft.TButton", command=self.preview_cameras)
+        body = self.body = tk.Frame(root, bg=PAPER, padx=26, pady=15)
         body.grid(row=1, column=0, sticky="nsew")
         body.columnconfigure(0, weight=1)
         body.rowconfigure(1, weight=1)
         summary = tk.Frame(body, bg=PAPER)
-        summary.grid(row=0, column=0, sticky="ew", pady=(3,10))
+        summary.grid(row=0, column=0, sticky="ew", pady=(0,14))
         summary.columnconfigure(0, weight=1)
-        self.heading = tk.Label(summary, font=(FONT,17,"bold"), fg=INK, bg=PAPER, anchor="w")
+        self.heading = tk.Label(summary, font=(FONT,18,"bold"), fg=INK, bg=PAPER, anchor="w")
         self.heading.grid(row=0,column=0,sticky="w")
-        self.selector = ttk.Combobox(summary, state="readonly", values=list(MODES), width=32)
-        self.selector.grid(row=0,column=1,rowspan=2,sticky="e",padx=(4,16))
+        self.selector = ttk.Combobox(summary, state="readonly", values=self.policy_choices(), font=(FONT,10), width=27)
+        self.selector.grid(row=0,column=1,rowspan=2,sticky="e",padx=(4,9))
         self.selector.bind("<<ComboboxSelected>>", self.pick_model)
+        self.settings_btn = ttk.Button(summary, text="批次设置", style="Nav.TButton", image=icon(summary,"settings",ACCENT,17),
+                                       compound="left", command=self.settings)
+        self.settings_btn.grid(row=0,column=2,rowspan=2,sticky="e",padx=(0,18))
         self.detail = tk.Label(summary, font=(FONT,10), fg=MUTED, bg=PAPER, anchor="w")
-        self.detail.grid(row=1,column=0,sticky="w")
-        self.count = tk.Label(summary, font=("Segoe UI",22,"bold"), fg=INK, bg=PAPER, anchor="e")
-        self.count.grid(row=0,column=2,sticky="e")
+        self.detail.grid(row=1,column=0,sticky="ew")
+        self.detail.configure(justify="left")
+        self.detail.bind("<Configure>",lambda event:self.detail.configure(wraplength=max(130,event.width-4)))
+        self.count = tk.Label(summary, font=("Segoe UI",19,"bold"), fg=ACCENT, bg=PAPER, anchor="e")
+        self.count.grid(row=0,column=3,sticky="e")
         self.metric_label = tk.Label(summary, font=(FONT,9), fg=MUTED, bg=PAPER, anchor="e")
-        self.metric_label.grid(row=1,column=2,sticky="e")
+        self.metric_label.grid(row=1,column=3,sticky="e")
 
         cameras = tk.Frame(body, bg=PAPER)
         cameras.grid(row=1, column=0, sticky="nsew")
@@ -257,12 +291,10 @@ class RecorderWindow:
         for i, title in enumerate(("顶部相机", "腕部相机")):
             cameras.columnconfigure(i, weight=1, uniform="view")
             pane = CameraPane(cameras, title, "—")
-            pane.grid(row=0,column=i,padx=(0,6) if i==0 else (6,0),sticky="nsew")
+            pane.grid(row=0,column=i,padx=(0,9) if i==0 else (9,0),sticky="nsew")
             self.views.append(pane)
-        self.mat_panel = MatPanel(body,self.views[0])
-        self.mat_panel.grid(row=2,column=0,sticky="ew",pady=(8,0))
         self.alignment_panel = AlignmentPanel(body)
-        self.alignment_panel.grid(row=3,column=0,sticky="ew",pady=(9,0))
+        self.alignment_panel.grid(row=2,column=0,sticky="ew",pady=(9,0))
         self.alignment_panel.grid_remove()
 
         foot = self.foot = tk.Frame(root, bg=WHITE, padx=22, pady=11)
@@ -276,10 +308,6 @@ class RecorderWindow:
         self.dot.pack(side="left",padx=(0,4))
         self.phase_badge = tk.Label(lead,font=(FONT,11,"bold"),bg=WHITE,fg=INK)
         self.phase_badge.pack(side="left")
-        self.mat_history = None
-        self.mat_history_btn = tk.Button(lead, text="回看垫板", font=(FONT,9), fg=ACCENT,
-                                         bg=WHITE, activebackground=WHITE, activeforeground=INK,
-                                         relief="flat", bd=0, cursor="hand2", command=self.open_mat_history)
         self.open_folder = tk.Button(lead,text="打开目录",font=(FONT,9),bg=WHITE,fg=MUTED,
                                      activeforeground=INK,activebackground=WHITE,
                                      relief="flat",bd=0,cursor="hand2",command=self.open_output)
@@ -295,28 +323,43 @@ class RecorderWindow:
         self.status.bind("<Configure>", lambda e:self.status.configure(wraplength=max(150,e.width-4)))
         self.refresh()
 
+    def _cancel_refresh(self, event):
+        if event.widget is self.root and self._refresh_job is not None:
+            self.root.after_cancel(self._refresh_job)
+            self._refresh_job = None
+
+    def can_edit(self):
+        return self.session.phase == "idle" or (self.is_eval and self.session.phase in ("done","failed")
+                                                 and not (self.worker and self.worker.is_alive()))
+
+    def policy_choices(self):
+        return (NEW_POLICY,*self.policies,*MODES)
+
+    def uses_worker(self):
+        return self.active_policy is not None or self.endpoint.get() in WORKER_ENDPOINTS
+
     def pick_model(self, event=None):
-        if self.session.phase != "idle":
+        label = self.selector.get()
+        if not self.can_edit() or label not in self.policy_choices():
             return
-        endpoint, model = MODES[self.selector.get()]
+        if label == NEW_POLICY:
+            self.refresh()
+            self.settings(create=True)
+            return
+        if self.session.phase != "idle":
+            self.switch_mode(True)
+        profile = self.active_policy = self.policies.get(label)
+        endpoint, model = (profile.endpoint,profile.model) if profile else MODES[label]
         self.endpoint.set(endpoint)
         self.deployment.set(model)
-        self.dp_rtc = model != ACT
-        self.dp_steps = 15
-        self.assisted_start = False
+        opt = profile.options if profile else self.profiles.get(model,Options.defaults(model))
+        self.dp_steps, self.dp_rtc, self.assisted_start = opt.steps, opt.rtc, opt.assisted
+        self.semantics.set(SEMANTICS)
         self.refresh()
 
     def open_output(self):
         if self.output_link and self.output_link.exists():
             os.startfile(self.output_link)
-
-    def open_mat_history(self):
-        from mat_review import Review
-        if self.mat_history is not None and self.mat_history.root.winfo_exists():
-            self.mat_history.refresh()
-            self.mat_history.root.lift()
-            return
-        self.mat_history = Review(tk.Toplevel(self.root))
 
     def teach_return(self):
         if self.preview or self.preview_pending:
@@ -326,23 +369,56 @@ class RecorderWindow:
             from so101_teach_return import show_teaching
             show_teaching(self.root, station)
 
-    def settings(self):
-        if self.session.phase != "idle":
+    def inference_options(self):
+        model = self.deployment.get()
+        if self.active_policy:
+            return self.active_policy.options
+        if self.endpoint.get() not in WORKER_ENDPOINTS:
+            return Options(assisted=self.assisted_start)
+        opt = self.profiles.get(model,Options.defaults(model))
+        return replace(opt,steps=self.dp_steps,rtc=self.dp_rtc,assisted=self.assisted_start)
+
+    def settings(self,edit_path=False,*,create=False):
+        if not self.can_edit():
             return
         if self.settings_window is not None and self.settings_window.winfo_exists():
             self.settings_window.lift()
             return
         options = (self.endpoint, self.deployment, self.semantics)
-        def apply(target, values, steps, rtc, assisted):
-            self.dp_steps = steps
-            self.dp_rtc = rtc
-            self.assisted_start = assisted
+        def apply(target, values, opt, remember=False, *, profile=None, old_profile=None):
+            if not self.can_edit():
+                raise RuntimeError("当前批次正在运行，无法更改设置。")
+            if self.is_eval:
+                if old_profile or profile:
+                    self.policies = update_policy(old_profile,profile)
+                    self.selector.configure(values=self.policy_choices())
+                    if profile is None:
+                        if old_profile == self.active_policy:
+                            self.selector.set(next(iter(self.policies or MODES)))
+                            self.pick_model()
+                        return
+                elif values[0] in WORKER_ENDPOINTS:
+                    remember_directory(values[1], opt.checkpoint if remember else "")
+                self.active_policy = profile
+                self.dp_steps, self.dp_rtc, self.assisted_start = opt.steps, opt.rtc, opt.assisted
+                for var, value in zip(options, values):
+                    var.set(value)
+                if not profile and values[0] in WORKER_ENDPOINTS:
+                    self.profiles[values[1]] = opt
+            else:
+                directory = collection_directory(values[0])
+                if directory != self.collection_dir:
+                    save_values(collection_dir=str(directory) if directory != station.DATASETS else "")
+                    self.collection_dir = directory
             self.target = self.saved_targets[self.is_eval] = target
             self.target_var.set(str(target))
-            for var, value in zip(options, values):
-                var.set(value)
+            if self.session.phase != "idle":
+                self.switch_mode(True)
+            self.refresh()
         self.settings_window = edit_settings(self.root, self.is_eval, self.target_var.get(),
-                                             [x.get() for x in options], apply, self.dp_steps, self.dp_rtc, self.assisted_start)
+                                             [x.get() for x in options], apply, self.profiles, self.inference_options(),
+                                             edit_path=edit_path, collection_dir=self.collection_dir,
+                                             policies=self.policies,active=self.active_policy,create=create)
 
     def switch_mode(self, evaluation):
         if self.session.phase not in ("idle", "done", "failed"):
@@ -449,16 +525,33 @@ class RecorderWindow:
         except ValueError:
             messagebox.showwarning("目标条数", "请输入正整数。", parent=self.root)
             return
+        self.session.policy = None
+        if self.is_eval and self.uses_worker():
+            opt = self.inference_options()
+            model = self.deployment.get()
+            try:
+                opt = (self.active_policy.checked().options if self.active_policy else
+                       replace(opt,checkpoint=opt.checkpoint or default_path(model)).checked(model))
+            except (OSError,ValueError,RuntimeError) as error:
+                messagebox.showwarning("请核对推理设置",str(error),parent=self.root)
+                return
+            self.session.checkpoint = opt.checkpoint
+            self.session.act_ensemble = opt.ensemble
+            self.session.inference_steps = opt.samples
+            self.session.task_prompt = opt.task
+            self.session.policy = self.active_policy
         if self.is_eval and self.endpoint.get() != LOCAL_ENDPOINT:
-            from settings import value
             server = self.endpoint.get()
-            if server == SSH_ENDPOINT and self.deployment.get() == COTRAIN:
-                server = "ssh://" + value("cotrain_host", SSH_ENDPOINT[6:])
             if not messagebox.askokcancel("远程推理", f"将向 {server} 发送双路画面和关节状态。请确认远端及工作区，预热后将连接并使能从臂。", parent=self.root):
                 return
         self.remote_options = tuple(var.get().strip() for var in (self.endpoint, self.deployment, self.semantics))
         if self.is_eval and not all(self.remote_options):
             messagebox.showwarning("远程服务", "请填写 GPU 服务地址、部署名和动作语义。", parent=self.root)
+            return
+        try:
+            base = HERE / "rollouts" if self.is_eval else collection_directory(self.collection_dir)
+        except (OSError, ValueError, RuntimeError) as error:
+            messagebox.showwarning("请核对示范保存目录", str(error), parent=self.root)
             return
         if conflict := station.conflicting_capture():
             messagebox.showwarning("设备正在使用", f"请先退出使用 {conflict[1]} 的采集进程（PID {conflict[0]}）。",
@@ -476,7 +569,6 @@ class RecorderWindow:
             messagebox.showwarning("相机核对失败", str(error), parent=self.root)
             return
         prefix = "rollout_so101_" if self.is_eval else "so101_pick_place_top_wrist_"
-        base = HERE / "rollouts" if self.is_eval else station.DATASETS
         self.folder = base / (prefix + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
         self.saved_targets[self.is_eval] = self.target
         self.session.phase = "connecting"
@@ -489,7 +581,8 @@ class RecorderWindow:
     def record(self, preview=None):
         session = self.session
         try:
-            self.folder.parent.mkdir(parents=True, exist_ok=True)
+            if self.is_eval:
+                self.folder.parent.mkdir(parents=True, exist_ok=True)
             with self.folder.with_suffix(".log").open("x", encoding="utf-8", buffering=1) as log:
                 with redirect_stdout(log), redirect_stderr(log):
                     # A previous LeRobot batch may have installed its temporary stderr as a handler.
@@ -503,6 +596,8 @@ class RecorderWindow:
                         args = station.record_args(self.folder, station.selected_limit(), self.target,
                                                    top_index=self.camera_map["top"], wrist_index=self.camera_map["wrist"])
                         cfg = draccus.parse(native.RecordConfig, args=args)
+                        if Path(cfg.dataset.root) != self.folder:
+                            raise ValueError("采集路径解析有误，请核对保存目录。")
                         print("Calibrated USB cameras", verify_config(cfg.robot.cameras), flush=True)
                         cfg.display_data = False  # This window displays both native capture streams.
                         if session.events["stop_recording"]:
@@ -512,7 +607,7 @@ class RecorderWindow:
                             return
                         if self.is_eval:
                             endpoint, deployment, semantics = self.remote_options
-                            if endpoint in (SSH_ENDPOINT, LOCAL_ENDPOINT):
+                            if getattr(session,"policy",None) or endpoint in WORKER_ENDPOINTS:
                                 from so101_dp_rollout import run_dp_evaluation
                                 run_dp_evaluation(session, cfg, deployment, semantics, preview=preview)
                             else:
@@ -522,6 +617,8 @@ class RecorderWindow:
                         else:
                             if preview is not None:
                                 preview.release_for_session()
+                            from joint_files import verify_for_collection
+                            verify_for_collection(cfg)
                             session.record_loop = native.record_loop
                             run(session=session, config=cfg, on_frame=session.sample)
                     except Exception:
@@ -595,7 +692,7 @@ class RecorderWindow:
         phase = s.phase
         stopped = s.events["stop_recording"]
         quick = phase == "reset" and time.monotonic() - s.reset_since >= QUICK_START_SECONDS
-        controls = (phase, self.is_eval, stopped, quick)
+        controls = (phase, self.is_eval, stopped, quick, self.can_edit())
         if controls != self.last_controls:
             self.last_controls = controls
             self.update_controls(phase, stopped, quick)
@@ -606,12 +703,26 @@ class RecorderWindow:
             value = f"{s.successes/s.saved:.1%}" if s.saved else "—"
             metric = "辅助起步 SR" if self.assisted_start else "成功率"
             legend = f"{metric} · {s.successes} 成功 / {s.saved} 已评分　·　目标 {goal}"
-            place = "本机推理" if self.endpoint.get() == LOCAL_ENDPOINT else "远程推理"
-            detail = f"{place}   /   {self.deployment.get()}"
-            if self.endpoint.get() in (LOCAL_ENDPOINT, SSH_ENDPOINT):
-                detail += f"　·　执行 {self.dp_steps} 步"
-                if self.dp_rtc:
-                    detail += "　·　RTC"
+            detail = self.deployment.get()
+            custom = False
+            if self.uses_worker():
+                model = self.deployment.get()
+                opt = self.inference_options()
+                custom = not self.active_policy and bool(opt.checkpoint and opt.checkpoint != default_path(model))
+                kind = "本机" if self.endpoint.get() == LOCAL_ENDPOINT else "远程"
+                if self.active_policy:
+                    kind = self.active_policy.kind + "   ·   " + (self.active_policy.route.host if self.active_policy.route else kind)
+                else:
+                    kind += "推理"
+                detail = f"{kind}    ·    每次执行 {opt.steps} 步"
+                if opt.ensemble:
+                    detail = f"{kind}    ·    时间集成    ·    每 {opt.steps} 步重算"
+                if opt.samples:
+                    detail += "    ·    " + ("Flow" if model in LANGUAGE else "DDIM") + f" {opt.samples}"
+                if opt.rtc:
+                    detail += "    ·    RTC"
+                if opt.assisted:
+                    detail += "    ·    辅助起步"
             if getattr(s, "latency_ms", None) is not None:
                 detail += f"　·　最近动作 {s.latency_ms} ms"
         else:
@@ -625,8 +736,12 @@ class RecorderWindow:
         self.heading.configure(text="方块入杯" if self.is_eval else "双相机示范采集")
         if self.is_eval:
             self.selector.grid()
-            self.selector.configure(state="readonly" if phase == "idle" else "disabled")
+            self.selector.configure(state="readonly" if self.can_edit() else "disabled")
             label = next((k for k,v in MODES.items() if v == (self.endpoint.get(),self.deployment.get())), "自定义远程服务")
+            if self.active_policy:
+                label = self.active_policy.label
+            elif label in MODES and custom:
+                label = label.split("  /  ")[0] + "  /  自定义目录"
             if self.selector.get() != label:
                 self.selector.set(label)
         else:
@@ -663,7 +778,7 @@ class RecorderWindow:
                        "正在倒放本轮实测轨迹，Esc 可立即停止。" if s.rewinding else f"正在对齐{home_label}，Esc 可停止。"),
             "reset": ("准备下一条", f"摆好物体并对齐主臂。{QUICK_START_SECONDS} 秒后可提前开录，或等 {SETUP_SECONDS} 秒。"),
             "done": ("本批已结束", "可以打开保存目录，或开始新的一批。"),
-            "failed": ("采集中断", " ".join(self.error.split())[:160] or "请检查设备连接后重试。"),
+            "failed": ("测试中断" if self.is_eval else "采集中断", " ".join(self.error.split())[:160] or "请检查设备连接后重试。"),
         }
         title, tip = labels[phase]
         if phase == "idle" and self.preview is not None:
@@ -673,7 +788,7 @@ class RecorderWindow:
                 title, tip = "打开相机", "正在核对顶部和腕部 USB 相机。"
             else:
                 title = "实时预览" + (f" · {self.preview_rate} 帧/秒" if self.preview_rate else "")
-                tip = "仅相机预览，机械臂未连接。青色虚线跟随垫板，黄线固定在训练参考位置。" if self.is_eval else "仅相机预览，机械臂未连接。"
+                tip = "仅相机预览，机械臂未连接。"
         elif phase == "idle" and self.preview_error:
             title,tip = "预览已停止", self.preview_error[:120]
         if phase == "connecting" and self.preview is not None and not self.preview.stopping.is_set() and self.is_eval:
@@ -697,7 +812,7 @@ class RecorderWindow:
             else:
                 tip = "正在结束本批…"
         self.phase_badge.configure(text=title)
-        self.dot.itemconfigure(self.dot_mark, fill="#9D541C" if phase in ("assisting_start","homing","failed") else MUTED)
+        self.dot.itemconfigure(self.dot_mark, fill="#9D541C" if phase in ("assisting_start","homing","failed") else ACCENT)
         self.status.configure(text=tip)
         self.update_views(phase)
         self._refresh_job = self.root.after(100, self.refresh)
@@ -708,27 +823,12 @@ class RecorderWindow:
             self.preview_btn.pack(side="right", padx=3)
         else:
             self.preview_btn.pack_forget()
-        if self.is_eval:
-            self.mat_panel.grid()
-            self.views[0].mat = self.mat_panel
-        else:
-            self.mat_panel.grid_remove()
-            self.views[0].mat = None
-            self.views[0].canvas.delete("mat")
         finished = phase in ("done","failed")
-        if self.is_eval and (idle or finished):
-            self.mat_history_btn.pack(side="left",padx=(9,0))
+        if self.can_edit():
+            self.settings_btn.configure(text="  推理设置" if self.is_eval else "  批次设置")
+            self.settings_btn.grid()
         else:
-            self.mat_history_btn.pack_forget()
-        if self.is_eval and (idle or finished):
-            self.teach_btn.pack(side="right")
-        else:
-            self.teach_btn.pack_forget()
-        if idle:
-            self.settings_btn.configure(text="推理与批次设置" if self.is_eval else "批次设置")
-            self.settings_btn.pack(side="right")
-        else:
-            self.settings_btn.pack_forget()
+            self.settings_btn.grid_remove()
         if not self.is_eval and phase in ("setup","reset","ready"):
             self.alignment_panel.grid()
         else:
@@ -737,7 +837,7 @@ class RecorderWindow:
                    "done":"新建一批", "failed":"重新准备", "reset":"提前开录", "recording":"结束本条"}
         if self.is_eval:
             primary["recording"] = "结束本轮"
-        self.stop_btn.configure(text="立即停止" if self.is_eval and phase in ("recording","finishing","homing","assisting_start") else "结束本批")
+        self.stop_btn.configure(style="Danger.TButton",text="立即停止" if self.is_eval and phase in ("recording","finishing","homing","assisting_start") else "结束本批")
         for button in (self.primary,self.keep_btn,self.drop_btn,self.stop_btn,self.home_btn):
             button.pack_forget()
         if not idle and not finished and not stopped:
@@ -789,31 +889,28 @@ def main():
     app = RecorderWindow(root)
     if "--policy-test" in sys.argv:
         app.workspace.select("test")
-        if "--pi05" in sys.argv:
-            app.endpoint.set(SSH_ENDPOINT)
-            app.deployment.set(PI05)
-            app.dp_rtc = True
-            app.assisted_start = False
-        elif "--dp" in sys.argv:
-            app.deployment.set(TRIM)
-            app.dp_rtc = True
-        elif "--cotrain" in sys.argv:
-            app.endpoint.set(SSH_ENDPOINT)
-            app.deployment.set(COTRAIN)
-            app.dp_rtc = True
-        elif "--remote-4090" in sys.argv:
-            app.endpoint.set(SSH_ENDPOINT)
-            app.deployment.set(FAST)
-        elif "--legacy-dp" in sys.argv:
-            app.deployment.set(LOCAL)
-            app.dp_rtc = True
+        for flag,model in (("--pi05",PI05),("--dp",TRIM),("--cotrain",COTRAIN),
+                           ("--remote-4090",FAST),("--legacy-dp",LOCAL),("--act",ACT),("--act-60k",ACT60)):
+            if flag in sys.argv:
+                app.selector.set(next(k for k,v in MODES.items() if v[1] == model))
+                if model in ACT_MODELS and ("--act-steps" in sys.argv or "--act-ensemble" in sys.argv):
+                    raw = sys.argv[sys.argv.index("--act-steps")+1] if "--act-steps" in sys.argv else DEFAULT_INTERVAL
+                    opt = Options.defaults(model)
+                    app.profiles[model] = replace(opt, steps=raw, ensemble="--act-ensemble" in sys.argv,
+                        checkpoint=opt.checkpoint or default_path(model)).checked(model)
+                app.pick_model()
+                if model == FAST:
+                    app.dp_rtc = False
+                break
         app.refresh()
         if "--teach-return" in sys.argv:
             root.after_idle(app.teach_return)
         elif "--check-cameras" in sys.argv:
             root.after_idle(app.preview_cameras)
+        elif "--browse-model" in sys.argv:
+            root.after_idle(lambda: app.settings(edit_path=True))
     else:
-        app.workspace.select("collect" if "--collect" in sys.argv else "devices")
+        app.workspace.select("rua" if "--rua" in sys.argv else "collect" if "--collect" in sys.argv else "devices")
     root.mainloop()
 
 

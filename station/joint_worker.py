@@ -12,6 +12,28 @@ import sys
 import threading
 
 
+def inspect_devices():
+    from joint_files import CalibrationMismatch, inspect_arm
+    args = sys.argv[2:]
+    if len(args) not in (4, 6):
+        raise ValueError("核对参数不完整")
+    width = len(args) // 2
+    for i, role in enumerate(("leader","follower")):
+        port, name, *files = args[width*i:width*(i+1)]
+        path = Path(files[0]) if files else None
+        try:
+            inspect_arm(role,port,name,preview=path)
+        except CalibrationMismatch as exc:
+            print(f"@device {role} mismatch",flush=True)
+            print(str(exc),flush=True)
+        except Exception as exc:
+            print(f"@device {role} error",flush=True)
+            print(str(exc),flush=True)
+        else:
+            print(f"@device {role} match",flush=True)
+            print(f"{'主臂' if i==0 else '从臂'} {port} 与 {path or name} 的舵机 ID、零位和行程一致。",flush=True)
+
+
 def main():
     from lerobot.motors import motors_bus
     from lerobot.scripts import lerobot_calibrate
@@ -84,4 +106,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2]==["--inspect"]:
+        inspect_devices()
+    else:
+        main()

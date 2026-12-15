@@ -1,5 +1,5 @@
 """Verify the archived scene inputs, lineage and scores with the standard library."""
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
 import csv
@@ -63,6 +63,7 @@ def verify_inputs():
 
 
 def verify_scores():
+    print("\nHistorical snapshots, including partial sessions")
     rows = trials("cotrain_trials.csv")
     check(len({(r["session"], r["trial"]) for r in rows}) == len(rows), "duplicate trial")
     check(len({(r["session"], r["episode_index"]) for r in rows}) == len(rows), "duplicate episode")
@@ -83,6 +84,37 @@ def verify_scores():
         print(deployment, rtc, startup, sum(r["outcome"] == "success" for r in group), "/", len(group))
 
 
+def verify_complete_batches():
+    """Count entire ten-trial sessions without stitching together partial runs."""
+    groups = defaultdict(list)
+    for source in ("scored_trials.csv", "cotrain_trials.csv", "additional_trials.csv"):
+        for row in trials(source):
+            if source == "cotrain_trials.csv":
+                row["deployment"] = "pi05-R2S2R-20k"
+            groups[row["session"]].append(row)
+
+    results = []
+    print("\nComplete ten-trial sessions, in chronological order")
+    for session, rows in sorted(groups.items()):
+        if len(rows) != 10 or any(r["outcome"] not in {"success", "failure"} for r in rows):
+            continue
+        rows.sort(key=lambda r: int(r["trial"]))
+        check([(int(r["trial"]), int(r["episode_index"])) for r in rows] ==
+              [(i + 1, i) for i in range(10)], f"nonconsecutive trials in {session}")
+        settings = {(r["deployment"], r["sampler"], r["rtc"], r["startup_mode"],
+                     r["execution_steps"]) for r in rows}
+        check(len(settings) == 1 and rows[0]["execution_steps"] == "15", session)
+        name, sampler, rtc, start, _ = settings.pop()
+        count = sum(r["outcome"] == "success" for r in rows)
+        print(session, name, sampler, rtc, start, f"{count}/10")
+        results.append((name, rtc, count))
+    check(len(results) == 9, "unexpected number of ten-trial sessions")
+    cotrain = [n for name, rtc, n in results if name == "pi05-R2S2R-20k" and rtc == "guided"]
+    check(cotrain == [10, 8, 10], "unexpected co-training batches")
+    print(f"Co-trained pi0.5: {sum(cotrain)}/{10 * len(cotrain)} in {len(cotrain)} complete sessions")
+
+
 if __name__ == "__main__":
     verify_inputs()
     verify_scores()
+    verify_complete_batches()

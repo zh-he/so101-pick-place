@@ -9,6 +9,8 @@ from datetime import datetime
 from contextlib import ExitStack
 from itertools import combinations
 import json
+import shutil
+import tempfile
 from pathlib import Path
 import sys
 import time
@@ -131,6 +133,65 @@ def open_reader(args, stack):
     return read
 
 
+def matches_camera(role, key):
+    """The original station stored just the USB instance component of its HD cameras."""
+    expected = str(DEVICE_MATCH.get(role) or "").lower()
+    key = str(key).lower()
+    if not expected or not key:
+        return False
+    if key == expected:
+        return True
+    parts = expected.split("#")
+    return (len(parts) == 4 and parts[1] == "vid_1e45&pid_8022&mi_00"
+            and parts[2] == key and re.fullmatch(r"[0-9a-f]+(?:&[0-9a-f]+){3}", key) is not None)
+
+
+def import_session(source, parent):
+    """Validate the local archive, then publish a new working copy without changing its source."""
+    source, parent = Path(source).resolve(), Path(parent).resolve()
+    parent.mkdir(parents=True, exist_ok=True)
+    dest = parent / stamp()
+    with tempfile.TemporaryDirectory(dir=parent, prefix=".import-") as scratch:
+        batch = Path(scratch) / "copy"
+        batch.mkdir()
+        count = 0
+        for stage in STAGES:
+            folder = source / stage
+            samples = sorted(folder.glob("*.npz"))
+            if not samples:
+                continue
+            target = batch / stage
+            target.mkdir()
+            for sample in samples:
+                if not sample.resolve().is_relative_to(source):
+                    raise ValueError("标定照片位于所选批次之外。")
+                with np.load(sample,allow_pickle=False) as row:
+                    if "camera_key" not in row or "pattern" not in row:
+                        raise ValueError(f"{sample.name} 缺少相机标识或棋盘规格。")
+                    if stage in ("wrist-hand","wrist-check") and str(row["robot_id"]) != ROBOT_ID:
+                        raise ValueError("腕部样本与当前从臂 ID 不符。")
+                shutil.copyfile(sample,target/sample.name)
+                count += 1
+            load_stage(target,board_points(SQUARE),1)
+        if not count:
+            raise ValueError("请选择包含 top-intr、top-check 等样本子目录的批次。")
+        for name in ("calibration.json","check.json","top-intr.json","wrist-intr.json"):
+            f=source/name
+            if not f.is_file() or not f.resolve().is_relative_to(source):
+                continue
+            data=json.loads(f.read_text(encoding="utf-8-sig"))
+            if name=="calibration.json":
+                if data.get("pattern")!=PATTERN or data.get("robot_id")!=ROBOT_ID:
+                    raise ValueError("标定文件的棋盘或从臂 ID 不匹配。")
+                for role in ("top","wrist"):
+                    key=data[role].get("camera_key")
+                    if key and not matches_camera(role,key):
+                        raise ValueError("标定结果与当前相机绑定不匹配。")
+            shutil.copyfile(f,batch/name)
+        batch.rename(dest)
+    return dest
+
+
 def load_stage(folder, board_points, minimum):
     records = []
     role = folder.name.split("-")[0]
@@ -138,7 +199,7 @@ def load_stage(folder, board_points, minimum):
         with np.load(file, allow_pickle=False) as data:
             if "pattern" in data and str(data["pattern"]) != PATTERN:
                 raise ValueError("本批次的棋盘规格不一致。")
-            if "camera_key" in data and str(data["camera_key"]) != DEVICE_MATCH.get(role):
+            if "camera_key" in data and not matches_camera(role,data["camera_key"]):
                 raise ValueError(f"{role} 设备与本批次不符，请恢复原绑定或新建批次。")
             records.append(dict(stamp=file.stem, obj=board_points[data["ids"]], img=data["pixels"],
                                 size=tuple(int(n) for n in data["size"]), q=data["q_deg"],
@@ -323,7 +384,7 @@ def check_calibration(args):
     boards = {}
     for role in ("top", "wrist"):
         intr = solved[role]
-        if intr.get("camera_key") and intr["camera_key"] != DEVICE_MATCH.get(role):
+        if intr.get("camera_key") and not matches_camera(role,intr["camera_key"]):
             raise ValueError(f"{role} 相机已更换，需要重新标定。")
         K, D = np.array(intr["K"]), np.array(intr["D"])
         boards[role] = []
@@ -414,7 +475,7 @@ def write_record(data, stage, frame, points, q, device):
         previous = next((data/name).glob("*.npz"),None)
         if previous:
             with np.load(previous, allow_pickle=False) as sample:
-                if "camera_key" in sample and str(sample["camera_key"]) != DEVICE_MATCH.get(name.split("-")[0]):
+                if "camera_key" in sample and not matches_camera(name.split("-")[0],sample["camera_key"]):
                     raise ValueError("该批次已绑定其他相机，请新建批次。")
                 if str(sample["robot_id"]) not in ("", ROBOT_ID):
                     raise ValueError("该批次的从臂 ID 已改变，请新建批次。")
@@ -470,12 +531,11 @@ def run_check(data):
 
 
 class Studio:
-    BG="#F1F5F6"
-    NAVY="#102F40"
-    INK="#162e42"
-    GREEN="#087762"
+    from studio_theme import WHITE as BG, VIEW_BG, INK, ACCENT, MUTED
 
     def __init__(self, win, data, start=True):
+        from studio_theme import PAPER, panel, set_theme, icon
+        set_theme(win._root())
         self.win,self.data=win,data
         self.stack,self.cap,self.reader=ExitStack(),None,None
         self.timer=None
@@ -486,11 +546,19 @@ class Studio:
         self.log=self.data/"status.log"
         self.mm=tk.StringVar(value=str(SQUARE))
         self.mount=tk.StringVar(value="选择腕部安装方式")
+        if (data/"calibration.json").is_file():
+            try:
+                previous=json.loads((data/"calibration.json").read_text(encoding="utf-8-sig"))
+                self.mm.set(str(float(previous["square_mm"])))
+                self.mount.set(next(k for k,v in MOUNTS.items() if v==previous["mount_link"]))
+            except (KeyError,ValueError,StopIteration,OSError,TypeError):
+                self.mount.set("选择腕部安装方式")
+        self.history=tk.BooleanVar(value=False)
         self.buttons={}
         if isinstance(win, (tk.Tk, tk.Toplevel)):
             win.title("SO-101   /   双相机标定    ·    "+data.name)
             win.resizable(False,False)
-        win.configure(bg=self.BG)
+        win.configure(bg=PAPER)
         self.h1=("Microsoft YaHei UI",13,"bold")
         self.font=("Microsoft YaHei UI",10)
         self.small=("Microsoft YaHei UI",9)
@@ -499,51 +567,52 @@ class Studio:
             opts=dict(bg=self.BG,fg=self.INK,font=self.font,anchor="w",justify="left")
             opts.update(kw)
             return tk.Label(parent,text=text,**opts)
-        def button(parent,text,command,**kw):
-            opts=dict(bg="white",fg=self.INK,activebackground="#d2eee6",activeforeground=self.INK,
-                      font=self.font,padx=10,pady=5,relief="flat",bd=0,cursor="hand2",takefocus=False)
-            opts.update(kw)
-            return tk.Button(parent,text=text,command=command,**opts)
-        nav=tk.Frame(win,bg=self.BG,padx=16,pady=10)
-        nav.grid(row=0,column=0,sticky="ns")
-        label(nav,"相机标定",font=self.h1).pack(fill="x",pady=(0,6))
+        def button(parent,text,command,style="TButton",**kw):
+            return ttk.Button(parent,text=text,command=command,style=style,cursor="hand2",**kw)
+        left,nav=panel(win,x=17,y=12)
+        left.grid(row=0,column=0,sticky="ns",padx=(7,16),pady=(0,10))
+        label(nav,"标定流程",font=self.h1).pack(fill="x",pady=(0,3))
+        ttk.Checkbutton(nav,text="回看已存照片（不连接设备）",variable=self.history,
+                        command=self.toggle_history).pack(fill="x")
         for i,s in enumerate(STAGES):
             if i%2==0:
                 label(nav,("内参   ·   移动棋盘","外参   ·   固定棋盘","验收   ·   更换板位")[i//2],
-                      font=self.small,fg="#49677b").pack(fill="x",pady=(7,3))
-            b=button(nav,"",lambda st=s:self.select(st),width=21,anchor="w")
+                      font=self.small,fg=self.MUTED).pack(fill="x",pady=(7,3))
+            b=button(nav,"",lambda st=s:self.select(st),width=26,style="Stage.TButton")
             b.pack(fill="x",pady=2)
             self.buttons[s]=b
             if i==1:
-                button(nav,"计算当前相机内参",self.fit_intr,fg=self.GREEN).pack(fill="x",pady=2)
+                button(nav,"计算当前相机内参",self.fit_intr,style="Link.TButton").pack(fill="x",pady=1)
             if i==3:
                 combo=ttk.Combobox(nav,textvariable=self.mount,values=list(MOUNTS),state="readonly",width=17,font=self.small)
                 combo.pack(fill="x",pady=4,ipady=2)
-                button(nav,"求解双相机参数",self.fit_all,fg=self.GREEN).pack(fill="x",pady=2)
-        button(nav,"验收误差",self.check,fg=self.GREEN).pack(fill="x",pady=2)
+                button(nav,"求解双相机参数",self.fit_all,style="Link.TButton").pack(fill="x",pady=1)
+        button(nav,"验收误差",self.check,style="Link.TButton").pack(fill="x",pady=1)
         line=tk.Frame(nav,bg=self.BG)
-        line.pack(fill="x",pady=(12,4))
+        line.pack(fill="x",pady=(6,4))
         label(line,"格长（mm）",font=self.small).pack(side="left")
         self.entry=ttk.Entry(line,textvariable=self.mm,width=8,font=self.font)
         self.entry.pack(side="right")
-        label(nav,"数据批次   "+data.name[:15],font=self.small,fg="#49677b").pack(fill="x")
         button(nav,"打开本批目录",lambda:os.startfile(self.data)).pack(fill="x",pady=(3,0))
-        body=tk.Frame(win,bg=self.BG,padx=0,pady=10)
-        body.grid(row=0,column=1,padx=(0,16),sticky="n")
+        right,body=panel(win,x=17,y=12)
+        right.grid(row=0,column=1,padx=(0,7),pady=(0,10),sticky="ns")
         self.title=label(body,"",font=self.h1)
         self.title.pack(fill="x")
-        self.note=label(body,LABEL,font=self.small,fg="#486275")
+        self.note=label(body,LABEL,font=self.small,fg=self.MUTED)
         self.note.pack(fill="x",pady=(2,5))
-        self.canvas=tk.Canvas(body,width=640,height=480,bg=self.NAVY,highlightthickness=0)
+        self.canvas=tk.Canvas(body,width=640,height=480,bg=self.VIEW_BG,highlightthickness=0)
         self.canvas.pack()
         self.image=self.canvas.create_image(0,0,anchor="nw")
-        self.overlay=self.canvas.create_text(320,235,text="",fill="white",width=564,justify="center",font=self.h1)
+        self.standby=self.canvas.create_image(320,220,image=icon(win,"camera","#94A4C4",39))
+        self.overlay=self.canvas.create_text(320,264,text="",fill=self.MUTED,width=564,justify="center",font=self.font)
         self.status=label(body,"",font=self.bold,wraplength=628)
         self.status.pack(fill="x",pady=(5,2))
         bar=tk.Frame(body,bg=self.BG)
         bar.pack(fill="x",pady=(1,0))
-        button(bar,"保存一张    Space",self.save,bg=self.GREEN,fg="white",font=self.bold).pack(side="left")
-        button(bar,"撤回上张",self.undo).pack(side="left",padx=6)
+        self.save_button=button(bar,"保存一张    Space",self.save,style="Primary.TButton")
+        self.save_button.pack(side="left")
+        self.undo_button=button(bar,"撤回上张",self.undo)
+        self.undo_button.pack(side="left",padx=6)
         button(bar,"结束预览    Q",self.stop).pack(side="right")
         self.count_label=label(bar,"",font=self.bold)
         self.count_label.pack(side="left",padx=6)
@@ -553,13 +622,13 @@ class Studio:
         if isinstance(win, (tk.Tk, tk.Toplevel)):
             win.protocol("WM_DELETE_WINDOW",self.close)
         self.refresh()
-        self.title.config(text="选择左侧步骤开始")
-        self.canvas.itemconfig(self.overlay,text="顶部与腕部相机按步骤独占使用")
+        self.title.config(text="标定预览")
+        self.canvas.itemconfig(self.overlay,text="选择左侧步骤，打开对应相机")
         if start:
             win.after(120,lambda:self.select("top-intr"))
 
     def report(self,msg,error=False):
-        self.status.config(text=msg,fg="#ac3e21" if error else self.GREEN)
+        self.status.config(text=msg,fg="#ac3e21" if error else self.ACCENT)
         with self.log.open("a",encoding="utf-8") as handle:
             print(datetime.now().isoformat(timespec="seconds"),self.stage,msg,file=handle)
 
@@ -577,7 +646,7 @@ class Studio:
             n=len(self.samples(stage))
             active=stage==self.stage
             b.config(text=f" {i+1}    {name}      {n:02} / {target:02}",
-                     bg=self.NAVY if active else "white",fg="white" if active else self.INK)
+                     style="Selected.TButton" if active else "Stage.TButton")
 
     def stop(self):
         if self.timer:
@@ -588,6 +657,7 @@ class Studio:
         self.stack.close()
         self.stack=ExitStack()
         self.canvas.itemconfig(self.image,image="")
+        self.canvas.itemconfig(self.standby,state="normal")
         self.canvas.itemconfig(self.overlay,text="相机已释放。点击左侧步骤继续。")
         self.count_label.config(text="")
         self.report("预览已停止，已保存的样本仍在本批目录中。")
@@ -596,8 +666,54 @@ class Studio:
         self.stop()
         self.win.destroy()
 
+    def toggle_history(self):
+        self.stop()
+        if self.history.get():
+            self.save_button.configure(text="上一张",command=lambda:self.browse(-1))
+            self.undo_button.configure(text="下一张",command=lambda:self.browse(1))
+            self.select(next((s for s in STAGES if self.samples(s)),STAGES[0]))
+        else:
+            self.save_button.configure(text="保存一张    Space",command=self.save)
+            self.undo_button.configure(text="撤回上张",command=self.undo)
+            self.title.configure(text="标定预览")
+            self.note.configure(text="选择左侧步骤，打开对应相机。")
+
+    def browse(self, step):
+        if not self.history.get() or not self.stage:
+            return
+        files=self.samples(self.stage)
+        if not files:
+            self.report("本步骤还没有照片。",True)
+            return
+        self.photo_index=(getattr(self,"photo_index",0)+step)%len(files)
+        path=files[self.photo_index]
+        try:
+            with np.load(path,allow_pickle=False) as row:
+                frame=cv2.imdecode(row["image_png"],cv2.IMREAD_COLOR)
+                if frame is None or frame.shape[:2]!=(480,640):
+                    raise ValueError("图像损坏或分辨率不符")
+                points=row["pixels"]
+                draw(frame,points)
+            self.pic=tk.PhotoImage(data=cv2.imencode(".ppm",frame)[1].tobytes(),format="PPM")
+            self.canvas.itemconfig(self.image,image=self.pic)
+            self.canvas.itemconfig(self.standby,state="hidden")
+            self.canvas.itemconfig(self.overlay,text="")
+            self.count_label.config(text=f"{self.photo_index+1} / {len(files)}")
+            self.report(f"{path.stem}    已存角点 {len(points)} 个")
+        except (KeyError,ValueError,IndexError,OSError,cv2.error) as error:
+            self.canvas.itemconfig(self.image,image="")
+            self.report(f"无法预览照片：{error}",True)
+
     def select(self,stage):
         if self.busy:
+            return
+        if self.history.get():
+            self.stop()
+            self.stage, self.photo_index = stage, 0
+            self.refresh()
+            self.title.configure(text="历史照片    /    "+STEPS[stage][0])
+            self.note.configure(text="显示拍摄时保存的角点。重新计算只更新当前批次。")
+            self.browse(0)
             return
         if stage in ("wrist-hand","wrist-check"):
             if not messagebox.askokcancel("读取从臂角度","此步骤会只读从臂的关节。请先退出遥控和策略测试，确保从臂有支撑。不要强扳带力的关节。继续吗？"):
@@ -616,6 +732,7 @@ class Studio:
             self.device,self.cap=connect_camera(stage.split("-")[0],self.stack)
             if stage in ("wrist-hand","wrist-check"):
                 self.reader=open_reader(SimpleNamespace(port=PORT,robot_id=ROBOT_ID),self.stack)
+            self.canvas.itemconfig(self.standby,state="hidden")
             self.canvas.itemconfig(self.overlay,text="")
             self.report(f"相机 {self.device} 已连接。确认视角，角点齐全后停稳按空格。橙圈标出棋盘原点。")
             self.title.config(text=f"{name}    /    USB {self.device}    ·    640 × 480    ·    {LABEL}")
@@ -669,7 +786,7 @@ class Studio:
             self.busy=False
 
     def undo(self):
-        if self.stage is None or self.busy:
+        if self.stage is None or self.busy or self.history.get():
             return
         files=self.samples(self.stage)
         if not files:
@@ -737,7 +854,7 @@ class Studio:
             draw(frame,p)
             seen=p is not None
             label=f"{TOTAL} / {TOTAL}  角点" if seen else "请让整板清晰入镜"
-            self.count_label.config(text=label,fg=self.GREEN if seen else "#ae481a")
+            self.count_label.config(text=label,fg=self.ACCENT if seen else "#ae481a")
             if getattr(self,"seen",None)!=seen:
                 self.seen=seen
                 with self.log.open("a",encoding="utf-8") as out:

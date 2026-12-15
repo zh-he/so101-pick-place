@@ -1,21 +1,24 @@
-# 从真实桌面到仿真，再回到 SO-101
+# Real2Sim2Real
 
-本目录从已重建的 50 个场景开始。每个场景都能独立生成仿真示范。桌面取自对应真机图像，方块和收纳杯使用 Real2Worlds2Real 重建结果。这里保留了物体资产、相机和运动学参数、数据生成器、合并与训练脚本。原始重建服务、训练视频、基础权重和集群运行环境需另备。
+[Home](../README.md) · [中文](./README.zh.md) · [Hardware results](../docs/experiments.md)
 
-![第 4 号布局，按起步、张开、夹紧、搬运和释放对照](../docs/twin-04.jpg)
+Recreate 50 recorded SO-101 setups in MuJoCo, generate pick-and-place trajectories, then train π₀.₅ on real and simulated demonstrations. This folder starts from reconstructed scenes. It includes the Real2Worlds2Real object meshes, tabletop textures, camera and kinematic parameters, generation scripts and training recipe. Supply the real dataset, base checkpoint and training environment separately.
 
-顶部视角在上两行，腕部在下两行。每对先真机再仿真。杯口纹理、机械臂亮度和夹爪遮挡仍有差异。
+![Real and simulated views of layout 4 from approach to release](../docs/twin-04.jpg)
 
-## 1. 核对几何
+Each column shows the same task phase. From top to bottom, the rows show real overhead, simulated overhead, real wrist and simulated wrist images. Differences remain in the cup rim, arm lighting and gripper occlusion.
 
-- [标定记录](stats/calibration.json) 和 [相机模型](so101cal.py) 使用 OpenCV 轴向、米和弧度。`T_A_B` 将 B 系坐标变换到 A 系。顶部相机在基座系下固定，腕部相机相对 `gripper_frame_link` 固定。相机内参各使用 40 张图像，两组手眼采集分别固定棋盘。独立板位的 4 个姿态中，双视角对应角点三维差异的中位数为 4.46 mm，最大为 8.78 mm。未据此估算实际指尖误差。
-- [工位设置](station_common.py) 将垫面定在原标定坐标系 z = −0.0506 m。实测垫板 415 × 295 mm。仿真翻腕角为 LeRobot 读数减 90°，腕部安装变换一起修正。[运动学校正](kinematic_correction.json) 另记录基座位姿和关节零位修正。不要把这组修正写进真机舵机。
-- [场景索引](scenes/index.json) 的编号对应 [真机起点](real_start_states.json)。每个目录包含物体坐标、相机、桌面纹理及其投影范围。方块外接尺寸约 33.51 × 30.19 × 28.64 mm，杯子外接尺寸约 87.12 × 87.12 × 88.71 mm。杯子用分块碰撞体保留内部空间。[SO-101 MJCF 及许可](assets/so101/README.md) 随模型保留。
-- 初始关节角加入 2° 标准差的扰动。方块和杯子的平面位置初始采样范围在每个轴上分别为 ±40 和 ±20 mm。顶部和腕部相机平移扰动标准差均为 4 mm，旋转分别为 0.6° 和 1.5°。其余采样和轨迹参数见 `gen_config` 与 `app_cfg`。
+## Geometry
 
-## 2. 生成仿真示范
+- [Calibration](./stats/calibration.json) and the [camera model](./so101cal.py) use OpenCV axes, metres and radians. `T_A_B` maps points from B to A. The overhead camera is fixed to the base frame and the wrist camera to `gripper_frame_link`. Each camera used 40 intrinsic images. The board stayed fixed within each hand-eye sequence.
+- For a separate board position, the median of four per-pose median 3D corner discrepancies was 4.46 mm. The largest discrepancy was 8.78 mm. These values measure agreement between views. Fingertip accuracy needs a separate test.
+- The [station settings](./station_common.py) place the 415 × 295 mm mat at z = −0.0506 m in the original frame. Simulated wrist roll subtracts 90° from LeRobot's reading and adjusts the camera mount accordingly. The [kinematic corrections](./kinematic_correction.json) belong to simulation only. Never write them to the servos.
+- The [scene index](./scenes/index.json) matches the [initial states](./real_start_states.json). Approximate bounding boxes are 33.51 × 30.19 × 28.64 mm for the block and 87.12 × 87.12 × 88.71 mm for the cup. Separate colliders leave the cup hollow. See the [SO-101 model and license](./assets/so101/README.md).
+- Initial joint noise has a standard deviation of 2°. The block and cup start within ±40 mm and ±20 mm per horizontal axis respectively. Camera translation noise has a standard deviation of 4 mm. Rotation noise is 0.6° overhead and 1.5° at the wrist.
 
-从仓库根目录执行。建议在独立环境使用 Python 3.12、LeRobot、MuJoCo 3.4、SciPy 和 OpenCV。生成器同时处理 LeRobot 的 `vcodec` 和 `rgb_encoder` 接口。Windows 使用默认 OpenGL，Linux 无显示服务器时先设置 `MUJOCO_GL=egl` 并准备可用的 EGL 驱动。
+## Generate demonstrations
+
+Start at the repository root in a separate Python 3.12 environment. Windows uses the default OpenGL backend. On headless Linux, configure EGL and set `MUJOCO_GL=egl`.
 
 ```shell
 python -m pip install -r requirements.txt mujoco==3.4.0 scipy
@@ -25,26 +28,26 @@ cd real2sim2real
 python gen_station.py scenes local/smoke --only 4 --per-run 1 --workers 1 --no-merge
 ```
 
-先检查 `local/smoke/gen_stats.json` 与 `local/smoke/parts/ep04/dataset` 两路视频。完整生成使用新的输出目录。`--no-merge` 保留按场景拆分的数据，供下一步直接使用。显存不足时减少并发数。
+Check `local/smoke/gen_stats.json` and both videos under `local/smoke/parts/ep04/dataset`. Use a fresh output directory for the full run. Reduce the worker count if GPU memory is limited.
 
 ```shell
 python gen_station.py scenes local/gen_v1 --per-run 10 --workers 8 --seed 0 --name so101_station_sim_v1 --no-merge
 python merge_cotrain.py ../station/so101_pick_place_top_wrist_clean50_trimstart_en local/gen_v1 local/cotrain --real-copies 3
 ```
 
-生成器在每个场景尝试多条轨迹，任务成功后才写入。未生成足够条数时返回错误。合并前检查两路图像键、动作、状态、频率和各分片条数。各环境的物理、渲染和编码版本可能改变尝试数与帧数，原实验以归档文件为准。
+Only successful trajectories are saved. `--no-merge` keeps the per-scene datasets for the co-training merge. The generator fails if a scene falls short. Rendering, physics and encoder versions can affect counts.
 
-| 来源 | 独立轨迹 | 训练条目 | 帧数 | 占比 |
-| --- | ---: | ---: | ---: | ---: |
-| 真机裁剪集 | 50 | 150 | 48,846 | 24.26% |
-| 仿真成功轨迹 | 500 | 500 | 152,484 | 75.74% |
-| 合计 | 550 | 650 | 201,330 | 100% |
+| Source | Unique trajectories | Training entries | Frames | Frame share |
+|---|---:|---:|---:|---:|
+| Trimmed real data | 50 | 150 | 48,846 | 24.26% |
+| Successful simulation runs | 500 | 500 | 152,484 | 75.74% |
+| Total | 550 | 650 | 201,330 | 100% |
 
-[生成统计](stats/gen_stats.json) 中的 934 次尝试有 390 次未命中目标，44 次未找到可达抓取，保留 500 条。53.5% 是仿真专家的生成成功比例。[合并记录](stats/cotrain_provenance.json) 中 0–149 为真机的三份副本，150–649 为仿真。各来源共用同一条英文任务、30 Hz、640 × 480 双路 RGB 和六维绝对关节目标。各副本及对应仿真场景应按原始示范 ID 分组切分，防止训练和验证重叠。
+The [generator](./stats/gen_stats.json) made 934 attempts, missed the target 390 times and found no reachable grasp 44 times. Its 53.5% success rate describes the simulated expert. The [merged dataset](./stats/cotrain_provenance.json) stores the three copies of real demonstrations at indices 0–149 and simulation at 150–649. Group all copies and corresponding scenes by source demonstration when splitting the data.
 
-## 3. 联合训练和部署
+## Train and deploy
 
-在支持本项目 π₀.₅ 配置的 Linux CUDA 训练环境运行 [train.sh](train.sh)。需提前准备带分词器的基础模型、本地缓存和数据集。确保 `lerobot-train` 支持归档的 [训练配置](../configs/pi05-cotrain-20k/train_config.json)。环境变量 `PI05_BASE` 指向实际基础模型目录，`OUT` 指向未使用的输出路径。
+Run [train.sh](./train.sh) from this folder on a Linux CUDA system with a compatible `lerobot-train`, cached tokenizer and local base model. Check the [training config](../configs/pi05-cotrain-20k/train_config.json) and use a new output path.
 
 ```bash
 export DS_ROOT="$PWD/local/cotrain"
@@ -53,6 +56,6 @@ export OUT="$PWD/local/run-20k"
 bash train.sh
 ```
 
-原实验在 RTX PRO 6000 上以批量 32 训练 20,000 步，冻结视觉编码器，使用 FP32 权重和 BF16 混合精度。顶部、腕部图像分别映射到 `base_0_rgb`、`left_wrist_0_rgb`。把导出的预训练模型目录和相匹配的 tokenizer 配到工作站的 `cotrain_checkpoint`。先从仓库根目录运行 `python tools/check_studio.py cotrain` 验证合成输入，再按 [工作站说明](../README.md) 核对真机。
+The original RTX PRO 6000 run used 20,000 steps, batch size 32, a frozen vision encoder, FP32 weights and BF16 mixed precision. The overhead and wrist views map to `base_0_rgb` and `left_wrist_0_rgb` respectively.
 
-真机使用 Flow-10，预测 50 步，每轮执行 15 步，引导式 RTC，关闭规则起步。完整记录见 [逐次评分](../evaluation/cotrain_trials.csv)。该表与原有 [历史评分](../evaluation/scored_trials.csv) 的分组结果均可通过 `python tools/verify_cotrain.py` 复算。
+Point `cotrain_checkpoint` at the exported checkpoint with its matching tokenizer. From the repository root, run `python tools/check_studio.py cotrain` with synthetic observations before following the [workbench guide](../docs/workbench.md). Hardware trials used Flow-10, a 50-step horizon, up to 15 executed steps, guided RTC and a policy-only start. See [scores and evaluation criteria](../docs/experiments.md).

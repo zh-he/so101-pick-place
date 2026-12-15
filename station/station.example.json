@@ -7,8 +7,12 @@
   "legacy_model_dir": "D:/so101/models",
   "ssh_host": "so101-gpu",
   "remote_python": "python3",
+  "dp_checkpoint": "~/so101-models/dp-60k",
   "pi05_checkpoint": "~/so101-models/pi05-10k",
   "cotrain_host": "so101-cotrain",
+  "cotrain_via": "",
+  "cotrain_label": "远程",
+  "default_policy": "act",
   "cotrain_python": "python3",
   "cotrain_checkpoint": "~/so101-models/pi05-cotrain-20k"
 }

@@ -1,12 +1,17 @@
 """SO-101 scored trials for ACT, DP and remote pi0.5. Existing station safeguards apply."""
+import json
 import time
+from pathlib import Path
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 
 import numpy as np
+from act_ensemble import ActEnsemble, DECAY, ensemble_window
 
-from so101_dp60k import COTRAIN, FAST, ORIGINAL, LOCAL8, TRIM, ACT, LOCAL, LOCAL_ENDPOINT, JOINTS, SSH_ENDPOINT, PI05, PI05_TASK, connect_policy
+from so101_dp60k import COTRAIN, COTRAIN_ENDPOINT, FAST, ORIGINAL, LOCAL8, TRIM, ACT_MODELS, LOCAL, LOCAL_ENDPOINT, JOINTS, SSH_ENDPOINT, PI05, PI05_TASK, connect_policy
+from policy_options import default_path
+from so101_dp60k import execution_limit
 from so101_episode_control import positions
 from so101_policy_sr import SEMANTICS, run_scored_trials
 from camera_pair import verify_config, verify_indices
@@ -21,6 +26,7 @@ def run_dp_take(session, cfg, robot, dataset, pool, predict, fast):
     previous = None
     future = None
     actions = deque()
+    ensemble = ActEnsemble(session.chunk_steps) if getattr(session, "act_ensemble", False) else None
     stale_count = 0
     age_limit = 1.5 if fast else 6.0
     delays = []
@@ -30,6 +36,8 @@ def run_dp_take(session, cfg, robot, dataset, pool, predict, fast):
     handoffs = 0
     prefix = []
     prefix_clipped = False
+    requested = 0.0
+    source = None
     issued_at = 0
     normal_exit = False
     session.return_hold = None
@@ -56,11 +64,16 @@ def run_dp_take(session, cfg, robot, dataset, pool, predict, fast):
                 drift = max(abs(obs[j] - expected[j]) for j in JOINTS)
                 max_age = min(age_limit, len(chunk)*period) if skipped else age_limit
                 if age <= max_age and drift <= 3 and not prefix_clipped and skipped == len(prefix):
-                    actions.extend(chunk[skipped:skipped+session.chunk_steps])
+                    if ensemble is not None:
+                        actions.extend(ensemble.accept(executed, chunk))
+                    else:
+                        actions.extend(chunk[skipped:skipped+session.chunk_steps])
                     overlap_steps += skipped
                     handoffs += int(skipped > 0)
                     stale_count = 0
                 else:
+                    if ensemble is not None:
+                        ensemble.clear()
                     rejected += 1
                     stale_count += 1
                     if stale_count >= 3:
@@ -101,6 +114,8 @@ def run_dp_take(session, cfg, robot, dataset, pool, predict, fast):
         session.trial_metrics = dict(policy_steps=executed, rejected_chunks=rejected,
                                      rtc_handoffs=handoffs, rtc_overlap_steps=overlap_steps,
                                      median_chunk_ms=float(np.median(delays)) if delays else None)
+        if ensemble is not None:
+            session.trial_metrics["ensemble_planned_steps"] = ensemble.merged_steps
         # Drop pending actions on every exit, including an early end during inference.
         if future is not None:
             future.cancel()
@@ -120,20 +135,35 @@ def run_dp_evaluation(session, cfg, deployment, semantics, *, preview=None):
     from lerobot.robots.so_follower import SO101Follower
     from lerobot.utils.feature_utils import hw_to_dataset_features
 
-    if deployment not in (FAST, ORIGINAL, LOCAL, LOCAL8, PI05, COTRAIN, ACT, TRIM) or semantics != SEMANTICS:
+    if deployment not in (FAST, ORIGINAL, LOCAL, LOCAL8, PI05, COTRAIN, *ACT_MODELS, TRIM) or semantics != SEMANTICS:
         raise ValueError("未知策略或动作单位。")
     pi05 = deployment in (PI05, COTRAIN)
-    limit = 50 if pi05 else 15
-    if not 1 <= session.chunk_steps <= limit:
+    act = deployment in ACT_MODELS
+    limit = execution_limit(act=act, pi05=pi05)
+    if type(session.chunk_steps) is not int or not 1 <= session.chunk_steps <= limit:
         raise ValueError(f"每次执行步数须为 1–{limit}。")
     fast = deployment != ORIGINAL
-    local = deployment in (LOCAL, LOCAL8, ACT, TRIM)
-    act = deployment == ACT
+    profile = getattr(session,"policy",None)
+    local = profile.route is None if profile else act or deployment in (LOCAL, LOCAL8, TRIM)
+    if profile and (profile.model != deployment or profile.options.checkpoint != session.checkpoint):
+        raise ValueError("当前选中的策略与待加载模型不一致。")
     if act and session.rtc_enabled:
         raise ValueError("ACT 不使用 RTC。")
-    options = dict(local=local, act=act, trim=deployment == TRIM, cotrain=deployment == COTRAIN,
-                   pi05=pi05, rtc=session.rtc_enabled, ddim_steps=8 if deployment == LOCAL8 else 16,
+    ensemble = getattr(session, "act_ensemble", False)
+    if ensemble and not act:
+        raise ValueError("时间集成仅适用于 ACT。")
+    samples = getattr(session, "inference_steps", None)
+    task = getattr(session, "task_prompt", PI05_TASK)
+    options = dict(local=local, act=act, route=profile.route if profile else None,
+                   trim=deployment == TRIM, cotrain=deployment == COTRAIN,
+                   pi05=pi05, rtc=session.rtc_enabled, ddim_steps=samples or (8 if deployment == LOCAL8 else 16),
+                   checkpoint=getattr(session, "checkpoint", ""), flow_steps=samples if pi05 else None, task=task,
                    output_steps=session.chunk_steps if pi05 or act else max(8, session.chunk_steps))
+    if act and not options["checkpoint"]:
+        options["checkpoint"] = default_path(deployment)
+    if ensemble:
+        config = json.loads((Path(options["checkpoint"]) / "config.json").read_text(encoding="utf-8"))
+        options["output_steps"] = ensemble_window(config["chunk_size"], session.chunk_steps)
     with ExitStack() as stack:
         predict, info = stack.enter_context(connect_policy(fast, session.shutdown.is_set, **options))
         session.rtc_mode = info.get("rtc_mode", "prefix_inpainting" if session.rtc_enabled else "off")
@@ -181,11 +211,18 @@ def run_dp_evaluation(session, cfg, deployment, semantics, *, preview=None):
                        gpu=info.get("gpu"), execution_steps=session.chunk_steps, model_horizon=info.get("horizon",16),
                        rtc=session.rtc_mode)
         service.update(n_obs_steps=1 if pi05 or act else 2, camera_indices=indices)
+        if act:
+            service["temporal_ensemble"] = ensemble
+            if ensemble:
+                service.update(ensemble_window=options["output_steps"], ensemble_decay=DECAY)
+        if samples is not None:
+            service["inference_steps"] = samples
         if deployment == COTRAIN:
-            from settings import value
-            service["endpoint"] = "ssh://" + value("cotrain_host", SSH_ENDPOINT[6:])
+            service["endpoint"] = COTRAIN_ENDPOINT
+        if profile:
+            service.update(endpoint=profile.endpoint, deployment=profile.name, policy_type=profile.kind)
         if pi05:
-            service.update(task_prompt=PI05_TASK, n_obs_steps=1)
-            ds.single_task = PI05_TASK
+            service.update(task_prompt=task, n_obs_steps=1)
+            ds.single_task = task
         run_scored_trials(session, ds, dataset, robot, service,
                           lambda: run_dp_take(session, cfg, robot, dataset, pool, predict, fast))

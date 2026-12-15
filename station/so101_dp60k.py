@@ -1,8 +1,8 @@
 """SO-101 dual-camera inference over SSH. Offline check by default."""
 import argparse
-import os
 import base64
 from contextlib import contextmanager
+from dataclasses import dataclass
 import io
 import json
 from pathlib import Path
@@ -26,16 +26,25 @@ from settings import python_path, ssh_alias, value
 HOST = value("ssh_host", "so101-gpu")
 COTRAIN = "pi05-R2S2R-20k"
 ACT = "ACT-trim-100k"
+ACT60 = "ACT-trim-60k"
+ACT_MODELS = (ACT, ACT60)
 TRIM = "DP-trim-100k-DDIM16"
 SSH_ENDPOINT = "ssh://" + HOST
+COTRAIN_ENDPOINT = "ssh://" + value("cotrain_host", HOST)
 FAST = "SO101-DP-60k-DDIM16"
 ORIGINAL = "SO101-DP-60k-DDPM100"
 LOCAL_ENDPOINT = "local://cuda"
+WORKER_ENDPOINTS = frozenset((LOCAL_ENDPOINT, SSH_ENDPOINT, COTRAIN_ENDPOINT))
 LOCAL = "SO101-DP-100k-4060-DDIM16"
 LOCAL8 = "SO101-DP-100k-4060-DDIM8"
 PI05 = "SO101-PI05-10k-4090"
 PI05_TASK = "pick up the object and put it in the storage box"
 IMAGE_SHAPE = (2, 2, 480, 640, 3)
+
+
+def execution_limit(*, act=False, pi05=False):
+    # Checkpoint-specific limits are checked before connecting the follower.
+    return 100 if act else 50 if pi05 else 15
 
 
 def encode(obs, fast=False):
@@ -90,49 +99,99 @@ def encode_fast_pair(pair):
     return {"clip": base64.b64encode(b"".join(bytes(p) for p in packets)).decode("ascii"), "states": states}
 
 
+def remote_host(cotrain):
+    return ssh_alias(value("cotrain_host", HOST) if cotrain else HOST)
+
+
+@dataclass(frozen=True)
+class Route:
+    host: str
+    python: str = "python3"
+    via: str = ""
+    pythonpath: str = ""
+
+    @classmethod
+    def default(cls, cotrain=False):
+        python = value("remote_python", "python3")
+        if cotrain:
+            return cls(remote_host(True), value("cotrain_python", python),
+                       value("cotrain_via"), value("cotrain_pythonpath"))
+        return cls(remote_host(False), python)
+
+    def checked(self):
+        ssh_alias(self.host)
+        if self.via:
+            ssh_alias(self.via)
+            if self.via == self.host:
+                raise ValueError("跳板机不能与推理主机相同。")
+        if (not self.python or self.python.startswith(("-", "~")) or "=" in self.python
+                or any(ord(c)<32 for c in self.python + self.pythonpath)):
+            raise ValueError("请填写远程 Python 的绝对路径或命令名。")
+        return self
+
+
+def remote_command(cotrain, python_args, *, route=None):
+    """Use exactly the same SSH route and Python environment for browsing and inference."""
+    route = (route or Route.default(cotrain)).checked()
+    env = ["env", "HF_HUB_OFFLINE=1", "TOKENIZERS_PARALLELISM=false"]
+    if route.pythonpath:
+        env.append("PYTHONPATH=" + route.pythonpath)
+    opts = ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+            "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
+    args = ["ssh", *opts, route.host, shlex.join([*env, route.python, *python_args])]
+    if route.via:
+        args = ["ssh", *opts, route.via, shlex.join(args)]
+    return args
+
+
 @contextmanager
-def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, rtc=False, output_steps=8, pi05=False, act=False, trim=False, cotrain=False):
-    limit = 50 if pi05 else 15
+def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, rtc=False, output_steps=8,
+                   pi05=False, act=False, trim=False, cotrain=False, checkpoint="", flow_steps=None, task=PI05_TASK,
+                   route=None):
+    limit = execution_limit(act=act, pi05=pi05)
     if type(output_steps) is not int or not 1 <= output_steps <= limit:
         raise ValueError(f"有效动作数须在 1–{limit} 之间")
-    if (pi05 and local) or (act and (not local or rtc or trim)) or (trim and not local) or (cotrain and not pi05):
+    if (act and (pi05 or rtc or trim)) or (trim and not local) or (cotrain and not pi05) or (local and route):
         raise ValueError("策略、推理位置或 RTC 配置不匹配。")
+    if (route or (local and pi05) or (act and not local)) and not checkpoint:
+        raise ValueError("自定义策略缺少模型目录。")
+    extra = []
+    if not checkpoint and not local:
+        if cotrain:
+            checkpoint = value("cotrain_checkpoint", "~/so101-models/pi05-cotrain-20k")
+        else:
+            checkpoint = value("pi05_checkpoint" if pi05 else "dp_checkpoint")
+    if checkpoint:
+        extra += ["--checkpoint", str(checkpoint)]
+    samples = flow_steps if pi05 else ddim_steps if fast and not act else None
+    if samples is not None:
+        if type(samples) is not int or not 1 <= samples <= 100:
+            raise ValueError("采样步数须在 1–100 之间。")
+        extra += ["--inference-steps", str(samples)]
+    script = ("act_worker.py" if act else "cotrain_worker.py" if cotrain else
+              "pi05_worker.py" if pi05 else "dp60k_worker.py")
     if not local:
-        script = "cotrain_worker.py" if cotrain else "pi05_worker.py" if pi05 else "dp60k_worker.py"
         payload = base64.b64encode((HERE / script).read_bytes()).decode("ascii")
         code = f"import base64;exec(base64.b64decode('{payload}'))"
-        host = ssh_alias(value("cotrain_host", HOST) if cotrain else HOST)
-        python = value("remote_python", "python3")
-        env = ["env", "HF_HUB_OFFLINE=1", "TOKENIZERS_PARALLELISM=false"]
-        if cotrain:
-            python = value("cotrain_python", python)
-            if value("cotrain_pythonpath"):
-                env.append("PYTHONPATH=" + value("cotrain_pythonpath"))
-        cmd = [*env, python, "-u", "-c", code, "--output-steps", str(output_steps)]
-        if cotrain:
-            cmd += ["--checkpoint", value("cotrain_checkpoint", "~/so101-models/pi05-cotrain-20k")]
-        elif pi05 and value("pi05_checkpoint"):
-            cmd += ["--checkpoint", value("pi05_checkpoint")]
+        cmd = ["-u", "-c", code, "--output-steps", str(output_steps), *extra]
         if fast and not pi05:
             cmd.append("--fast")
         if rtc:
             cmd.append("--rtc")
-        opts = ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
-        args = ["ssh", *opts, host, shlex.join(cmd)]
-        if cotrain and value("cotrain_via"):
-            args = ["ssh", *opts, ssh_alias(value("cotrain_via")), shlex.join(args)]
+        args = remote_command(cotrain, cmd, route=route)
     shared = None
-    if local:
+    if local and pi05:
+        args = [str(python_path()), "-u", str(HERE / script), "--output-steps", str(output_steps), *extra]
+        if rtc:
+            args.append("--rtc")
+    elif local:
         python = python_path()
         shared = SharedMemory(create=True, size=int(np.prod(IMAGE_SHAPE)))
         frames = np.ndarray(IMAGE_SHAPE, dtype=np.uint8, buffer=shared.buf)
-        args = [str(python), "-u", str(HERE / ("act_worker.py" if act else "dp60k_worker.py")), "--fast", "--shared", shared.name]
-        args.extend(["--output-steps", str(output_steps)])
+        args = [str(python), "-u", str(HERE / script), "--fast", "--shared", shared.name]
+        args.extend(["--output-steps", str(output_steps), *extra])
         if trim:
             args.append("--trim")
-        if ddim_steps == 8:
-            args.append("--ddim8")
         if rtc:
             args.append("--rtc")
     try:
@@ -166,6 +225,8 @@ def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, r
                 if time.monotonic() >= until:
                     raise TimeoutError("模型推理响应超时。")
         if msg is None:
+            if not local and proc.poll() == 255:
+                raise ConnectionError("SSH 连接失败，请检查网络和跳板机。详细信息见本批日志。")
             raise RuntimeError("推理进程已退出，请检查连接、环境和权重目录。")
         return msg
     sequence = 0
@@ -174,7 +235,7 @@ def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, r
         sequence += 1
         if len(pair) != 2 or not all(np.isfinite([obs[k] for k in JOINTS]).all() for obs in pair):
             raise ValueError("观测帧或关节状态无效。")
-        if local:
+        if shared is not None:
             for i, obs in enumerate(pair):
                 for j, cam in enumerate(("top","wrist")):
                     if obs[cam].shape != IMAGE_SHAPE[2:] or obs[cam].dtype != np.uint8:
@@ -182,7 +243,9 @@ def connect_policy(fast, stopped=lambda: False, *, local=False, ddim_steps=16, r
                     frames[i,j] = obs[cam]
             payload = {"states": [[float(obs[k]) for k in JOINTS] for obs in pair]}
         elif pi05:
-            payload = {"observation": encode(pair[-1]), "task": PI05_TASK}
+            payload = {"observation": encode(pair[-1]), "task": task}
+        elif act:
+            payload = {"observation": encode(pair[-1])}
         else:
             payload = encode_fast_pair(pair) if fast else {"pair": [encode(obs) for obs in pair]}
         proc.stdin.write(json.dumps({"id": sequence, "prefix": list(prefix), **payload}) + "\n")

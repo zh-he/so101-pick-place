@@ -20,6 +20,18 @@ if "--shared" in sys.argv:
     checkpoint = local_model("dp_trimstart_100k" if "--trim" in sys.argv else "so101_dp_100k")
     memory = SharedMemory(name=sys.argv[sys.argv.index("--shared") + 1])
     local_frames = np.ndarray((2,2,480,640,3), dtype=np.uint8, buffer=memory.buf)
+if "--checkpoint" in sys.argv:
+    checkpoint = Path(sys.argv[sys.argv.index("--checkpoint") + 1]).expanduser()
+    if not (checkpoint / "config.json").is_file() and (checkpoint / "pretrained_model").is_dir():
+        checkpoint = checkpoint / "pretrained_model"
+    settings = json.loads((checkpoint / "config.json").read_text(encoding="utf-8"))
+    names = [s+".pos" for s in ("shoulder_pan","shoulder_lift","elbow_flex","wrist_flex","wrist_roll","gripper")]
+    if (settings.get("type") != "diffusion" or settings.get("n_obs_steps") != 2
+            or (settings.get("action_feature_names") and settings["action_feature_names"] != names)
+            or {k:v["shape"] for k,v in settings["input_features"].items()} !=
+               {"observation.state":[6],"observation.images.top":[3,480,640],"observation.images.wrist":[3,480,640]}
+            or settings.get("use_relative_actions") or settings["output_features"]["action"]["shape"] != [6]):
+        raise ValueError("Expected a two-observation SO-101 diffusion policy")
 torch.set_num_threads(2)
 policy = DiffusionPolicy.from_pretrained(str(checkpoint)).to("cuda").eval()
 output_steps = int(sys.argv[sys.argv.index("--output-steps")+1]) if "--output-steps" in sys.argv else 8
@@ -31,7 +43,11 @@ if fast:
     from diffusers import DDIMScheduler
     assert tuple(policy.config.resize_shape) == (240, 320)
     policy.diffusion.noise_scheduler = DDIMScheduler.from_config(policy.diffusion.noise_scheduler.config)
-    policy.diffusion.num_inference_steps = 8 if "--ddim8" in sys.argv else 16
+    samples = (int(sys.argv[sys.argv.index("--inference-steps") + 1]) if "--inference-steps" in sys.argv
+               else 8 if "--ddim8" in sys.argv else 16)
+    if not 1 <= samples <= policy.config.num_train_timesteps:
+        raise ValueError("DDIM step count exceeds training schedule")
+    policy.diffusion.num_inference_steps = samples
 pre, post = make_pre_post_processors(policy.config, pretrained_path=str(checkpoint))
 
 
@@ -139,6 +155,7 @@ def observations(request):
 
 
 print(json.dumps({"ready": True, "checkpoint": str(checkpoint),
+                  "horizon": policy.config.horizon,
                   "rtc": rtc is not None,
                   "gpu": torch.cuda.get_device_name(),
                   "sampler": f"DDIM-{policy.diffusion.num_inference_steps}" if fast else "DDPM-100"}), flush=True)

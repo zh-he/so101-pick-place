@@ -15,7 +15,9 @@ def value(name, default=""):
 
 
 def save_values(**values):
-    merged = {**SETTINGS, **values}
+    # Device edits must not restore an old SSH route from a long-running UI.
+    current = json.loads(PROFILE.read_text(encoding="utf-8")) if PROFILE.exists() else SETTINGS
+    merged = {**current, **values}
     tmp = PROFILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(PROFILE)

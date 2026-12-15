@@ -37,7 +37,8 @@ def record_args(root, shoulder=BASE, episodes=EPISODES_PER_BATCH, *, top_index=1
         "--teleop.type=so101_leader", "--teleop.port=" + value("leader_port", "COM6"), "--teleop.id=" + value("leader_id", "leader_v2"),
         f"--robot.cameras={json.dumps(cameras)}",
         "--display_data=true", "--play_sounds=false",
-        f"--dataset.repo_id=local/{root.name}", f"--dataset.root={root}",
+        # Draccus reads YAML scalars. Quote literal paths so a space followed by # is not a comment.
+        f"--dataset.repo_id=local/{root.name}", f"--dataset.root={json.dumps(str(root), ensure_ascii=False)}",
         f"--dataset.single_task={TASK}", f"--dataset.num_episodes={episodes}",
         "--dataset.episode_time_s=60", f"--dataset.reset_time_s={SETUP_SECONDS}", "--dataset.fps=30",
         "--dataset.streaming_encoding=true", "--dataset.rgb_encoder.vcodec=h264",

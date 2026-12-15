@@ -14,11 +14,8 @@ JOINT_NAMES = {
     "gripper.pos": "夹爪",
 }
 
-PAPER = "#FFFFFF"
-INK = "#222222"
-MUTED = "#616161"
+from studio_theme import WHITE as PAPER, INK, MUTED, LINE as RULE
 WARNING = "#894D0D"
-RULE = "#E3E3E3"
 FONT = ("Microsoft YaHei UI", 9)
 EMPHASIS = ("Microsoft YaHei UI", 9, "bold")
 
