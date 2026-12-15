@@ -10,12 +10,13 @@ KEYS = value("cameras", {})
 LABELS = {"top": "顶部", "wrist": "腕部"}
 
 
-def resolve_rows(rows):
-    if set(KEYS) != {"top", "wrist"} or not all(KEYS.values()):
+def resolve_rows(rows, bindings=None):
+    paths = KEYS if bindings is None else bindings
+    if set(paths) != {"top", "wrist"} or not all(paths.values()):
         raise RuntimeError("请先在设备校准页绑定两台 USB 相机。")
     videos = [(n, path.lower()) for n, kind, path in rows if kind != "audio"]
     result = {}
-    for role, key in KEYS.items():
+    for role, key in paths.items():
         matches = [i for i, (name, path) in enumerate(videos)
                    if path == key.lower()]
         if len(matches) != 1:
@@ -64,29 +65,37 @@ def verify_config(cameras):
 
 class LivePreview(threading.Thread):
     """Local USB only. Keep a single fresh pair, never a queue of delayed frames."""
-    def __init__(self):
+    def __init__(self, bindings=None):
         super().__init__(name="SO101-USB-preview",daemon=True)
+        self.bindings = dict(bindings) if bindings is not None else None
         self.stopping = threading.Event()
         self.latest = None
         self.indices = {}
         self.error = None
 
+    def selected_indices(self):
+        return camera_indices() if self.bindings is None else resolve_rows(device_rows(), self.bindings)
+
+    def check_selection(self):
+        if self.indices != self.selected_indices():
+            raise RuntimeError("相机编号在连接期间发生变化，请重新连接。")
+
     def run(self):
         try:
             from lerobot.cameras.opencv import OpenCVCamera, OpenCVCameraConfig
-            self.indices = camera_indices()
+            self.indices = self.selected_indices()
             cams = {}
             with ExitStack() as stack:
                 for role, index in self.indices.items():
                     if self.stopping.is_set():
                         return
-                    verify_indices(self.indices)
+                    self.check_selection()
                     cam = OpenCVCamera(OpenCVCameraConfig(index_or_path=index, backend=700,
                                        fourcc="MJPG", width=640, height=480, fps=30))
                     cam.connect()
                     stack.callback(cam.disconnect)
                     cams[role] = cam
-                verify_indices(self.indices)
+                self.check_selection()
                 while not self.stopping.is_set():
                     frames = {role: cam.async_read(timeout_ms=650).copy() for role, cam in cams.items()}
                     if any(frame.shape != (480,640,3) for frame in frames.values()):

@@ -143,7 +143,7 @@ class JointFilesTest(unittest.TestCase):
                 w=app.workspace
                 w.select("devices")
                 with patch.object(serial.Serial,"open") as port,patch.object(ui.subprocess,"Popen") as proc:
-                    self.assertEqual(w.joint_status['leader']['text'],"格式通过")
+                    self.assertEqual(w.joint_status['leader']['text'],"文件有效 · 未核对")
                     self.assertEqual(w.joint_path("leader"),self.path)
                     w.choose_joint_file("leader")
                     d=w.joint_dialog

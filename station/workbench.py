@@ -14,6 +14,7 @@ from joint_files import calibration_dir, check_joint_file, device_file
 from joint_profiles import JointFileDialog, aliases
 from settings import HERE, value, save_values
 from so101_dp60k import ACT, ACT60, TRIM, LOCAL, FAST, SSH_ENDPOINT, LOCAL_ENDPOINT, PI05, COTRAIN, COTRAIN_ENDPOINT
+from studio_i18n import Button, Label, LANGUAGES, TITLES, current_language, set_language, refresh_text, tr
 from studio_theme import FONT, PAPER, WHITE, INK, MUTED, LINE, ACCENT, icon, panel, heading
 
 MODES = {
@@ -32,7 +33,7 @@ DEFAULTS = {"leader_port": "COM6", "leader_id": "leader_v2",
 
 
 def label(parent, text, size=10, color=INK, bold=False, **kw):
-    return tk.Label(parent, text=text, bg=parent.cget("bg"), fg=color, anchor="w",
+    return Label(parent, text=text, bg=parent.cget("bg"), fg=color, anchor="w",
                     justify="left", font=(FONT, size, "bold" if bold else "normal"), **kw)
 
 
@@ -50,19 +51,26 @@ class Workspace:
     def __init__(self, app):
         self.app, self.root = app, app.root
         self.page = None
+        self.pair_dialog = None
         self.rua = None
         self.camera = self.process = self.device_view = None
         self.joint_choices = {}  # Preview only. Never passed to the calibration worker.
         self.joint_alias = {}
         self.inspecting = False
         self.log_queue = queue.Queue()
-        self.nav = tk.Frame(self.root, bg=WHITE, padx=24, pady=13)
+        self.nav = tk.Frame(self.root, bg=WHITE, padx=18, pady=12)
         self.nav.grid(row=0, column=0, sticky="ew")
-        tk.Label(self.nav,image=icon(self.nav,"brand",WHITE,36),bd=0,bg=WHITE).pack(side="left")
-        tk.Label(self.nav,text=self.root.title(),font=(FONT,14,"bold"),fg=INK,bg=WHITE).pack(side="left",padx=(8,22))
+        Label(self.nav,image=icon(self.nav,"brand",WHITE,36),bd=0,bg=WHITE).pack(side="left")
+        self.brand = Label(self.nav, text=TITLES["zh"], font=(FONT,14,"bold"), fg=INK, bg=WHITE)
+        self.brand.pack(side="left",padx=(8,13))
+        self.language = ttk.Combobox(self.nav, state="readonly", values=tuple(LANGUAGES.values()),
+                                     width=7, font=("Segoe UI", 10))
+        self.language.set(LANGUAGES[current_language()])
+        self.language.pack(side="right", padx=(10, 0))
+        self.language.bind("<<ComboboxSelected>>", self.change_language)
         self.links = {}
         for key, text in PAGES.items():
-            b = ttk.Button(self.nav, text="  "+text, style="Tab.TButton", cursor="hand2", compound="left",
+            b = Button(self.nav, text="  "+text, style="Tab.TButton", cursor="hand2", compound="left",
                            image=icon(self.nav,key,MUTED),command=lambda page=key:self.select(page))
             b.pack(side="left",padx=2)
             self.links[key] = b
@@ -71,10 +79,54 @@ class Workspace:
         self.state = label(self.nav, "", 10, MUTED)
         self.state.pack(side="right", padx=4)
         self._last_nav = None
+        self.nav.bind("<Configure>", self.fit_header)
         self.extra = tk.Frame(self.root, bg=PAPER)
         self.extra.grid(row=1, column=0, rowspan=2, sticky="nsew")
         self.extra.rowconfigure(0, weight=1)
         self.extra.columnconfigure(0, weight=1)
+
+    def fit_header(self, event=None):
+        compact = self.nav.winfo_width() < 1090
+        for b in self.links.values():
+            b.configure(padding=(6, 8) if compact else (11, 9))
+        self.brand.configure(font=(FONT,12 if compact else 14,"bold"))
+        if compact and not self.process:
+            self.state.pack_forget()
+        elif not self.state.winfo_manager():
+            self.state.pack(side="right", padx=4)
+
+    def change_language(self, event=None):
+        code = next((key for key, name in LANGUAGES.items() if name == self.language.get()), None)
+        if not code or code == current_language():
+            return
+        try:
+            save_values(language=code)
+        except (ValueError, OSError) as exc:
+            self.language.set(LANGUAGES[current_language()])
+            messagebox.showwarning(tr("语言设置"), tr(str(exc)), parent=self.root)
+            return
+        set_language(code)
+        self.root.title(TITLES[code])
+        refresh_text(self.root)
+        if self.page == "devices":
+            for role in ROLES:
+                self.refresh_joint_box(role)
+            for role,box in self.cam_boxes.items():
+                if box.get() not in self.candidates:
+                    box.set(tr("未检测到所选相机" if self.camera_paths.get(role) else "选择 USB 相机"))
+            self.transcript.configure(state="normal")
+            self.transcript.delete("1.0", "end")
+            self.transcript.insert("end", "".join(tr(line) for line in self.log_lines))
+            self.transcript.configure(state="disabled")
+            self.transcript.see("end")
+        if self.camera:
+            self.camera.relabel()
+        if self.rua:
+            self.rua.relabel()
+        for pane in self.app.views:
+            pane.draw()
+        self.fit_header()
+        self.app.refresh()
 
     def sync(self, phase):
         locked = self.process is not None or phase not in ("idle","done","failed") or bool(self.rua and self.rua.busy)
@@ -94,11 +146,14 @@ class Workspace:
             self.state.configure(text="",image="")
 
     def prepare_close(self):
+        if self.pair_dialog:
+            self.pair_dialog.close()
+            return False
         if self.rua and self.rua.busy:
             self.rua.stop()
             return False
         if self.process:
-            messagebox.showinfo("设备校准", "请先完成或中止当前校准，等待释放串口。", parent=self.root)
+            messagebox.showinfo(tr("设备校准"), tr("请先完成或中止当前校准，等待释放串口。"), parent=self.root)
             return False
         if self.camera:
             if self.camera.busy:
@@ -110,7 +165,7 @@ class Workspace:
         app = self.app
         if self.rua and self.rua.busy:
             return
-        if key not in PAGES or self.process or app.session.phase not in ("idle", "done", "failed"):
+        if self.pair_dialog or key not in PAGES or self.process or app.session.phase not in ("idle", "done", "failed"):
             return
         if app.worker and app.worker.is_alive():
             return
@@ -168,7 +223,7 @@ class Workspace:
         left_card,left=panel(content)
         left_card.grid(row=2,column=0,sticky="nsew",padx=(0,9))
         top=heading(left,"plug","设备连接")
-        self.scan_btn=ttk.Button(top,text="  刷新设备",image=icon(top,"reload",ACCENT,16),
+        self.scan_btn=Button(top,text="  刷新设备",image=icon(top,"reload",ACCENT,16),
                                  compound="left",style="Link.TButton",command=self.scan)
         self.scan_btn.pack(side="right")
         ports=tk.Frame(left,bg=WHITE)
@@ -192,8 +247,13 @@ class Workspace:
             label(left,name,10,INK).pack(fill="x")
             box=self.cam_boxes[role]=ttk.Combobox(left,state="readonly",font=(FONT,10))
             box.pack(fill="x",pady=(4,11))
-        self.save_btn=ttk.Button(left,text="保存配置",style="Primary.TButton", command=self.persist)
-        self.save_btn.pack(side="bottom",anchor="e",pady=(8,0))
+        actions = tk.Frame(left, bg=WHITE)
+        actions.pack(side="bottom", fill="x", pady=(8, 0))
+        self.preview_pair_btn = Button(actions, text="预览与互换", style="Soft.TButton",
+                                          command=self.preview_pair)
+        self.preview_pair_btn.pack(side="left")
+        self.save_btn=Button(actions,text="保存配置",style="Primary.TButton", command=self.persist)
+        self.save_btn.pack(side="right")
         self.summary=label(left,"",9,MUTED,wraplength=390)
         self.summary.pack(fill="x",pady=(2,0))
         self.summary.bind("<Configure>",lambda e:self.summary.configure(wraplength=max(160,e.width-6)))
@@ -201,11 +261,13 @@ class Workspace:
         right_card,right=panel(content)
         right_card.grid(row=2,column=1,sticky="nsew",padx=(9,0))
         joint_header=heading(right,"arm","关节校准")
-        self.cal_buttons=[]
-        inspect=ttk.Button(joint_header,text="核对实机",style="Nav.TButton",command=self.inspect_devices)
+        self.cal_buttons=[self.preview_pair_btn]
+        inspect=Button(joint_header,text="核对实机",style="Nav.TButton",command=self.inspect_devices)
         inspect.pack(side="right")
         self.cal_buttons.append(inspect)
-        label(right,"所选文件只用于核对。采集和测试仍按设备 ID 读取。",10,MUTED,wraplength=394).pack(fill="x",pady=(6,8))
+        note = label(right, "所选文件只用于核对。采集和测试仍按设备 ID 读取。", 10, MUTED, wraplength=394)
+        note.pack(fill="x", pady=(6, 8))
+        note.bind("<Configure>", lambda e: note.configure(wraplength=max(160, e.width-4)))
         files=tk.Frame(right,bg=WHITE)
         files.pack(fill="x")
         files.columnconfigure(1,weight=1)
@@ -224,7 +286,7 @@ class Workspace:
                 self.joint_local[role]=[]
             status=self.joint_status[role]=label(files,"",9,MUTED)
             status.grid(row=row,column=2,sticky="e",padx=(9,4))
-            choose=ttk.Button(files,text="管理",style="Link.TButton",
+            choose=Button(files,text="管理",style="Link.TButton",
                               command=lambda r=role:self.choose_joint_file(r))
             choose.grid(row=row,column=3,sticky="e")
             self.cal_buttons.append(choose)
@@ -235,7 +297,7 @@ class Workspace:
         controls.pack(fill="x")
         for i,(role,title) in enumerate(ROLES.items()):
             controls.columnconfigure(i,weight=1,uniform="arm")
-            b=ttk.Button(controls,text="校准"+title,style="Soft.TButton",command=lambda role=role:self.begin(role))
+            b=Button(controls,text="校准"+title,style="Soft.TButton",command=lambda role=role:self.begin(role))
             b.grid(row=0,column=i,sticky="ew",padx=(0,5) if not i else (5,0))
             self.cal_buttons.append(b)
         steps=tk.Frame(right,bg=WHITE)
@@ -260,12 +322,35 @@ class Workspace:
         self.transcript=tk.Text(console,height=3,width=28,wrap="word",bd=0,highlightthickness=0,
                                 bg=PAPER,fg=MUTED,font=(FONT,10),state="disabled",spacing3=3)
         self.transcript.pack(expand=True,fill="both")
+        self.log_lines = []
         self.log("在「管理」中选择校准文件，可为常用文件设置别名。\n更换或拆装机械臂后，请使用新的设备 ID 重新校准。\n")
         for role in ROLES:
             self.check_joint_choice(role)
         self.candidates = {}
         self.camera_paths = dict(KEYS)
         self.scan()
+
+    def preview_pair(self):
+        if self.process or self.pair_dialog or self.page != "devices":
+            return
+        names = {role: box.get() for role, box in self.cam_boxes.items()}
+        paths = {role: self.candidates.get(name) for role, name in names.items()}
+        if not all(paths.values()) or paths["top"] == paths["wrist"]:
+            self.summary.configure(text="请先选择两台不同的 USB 相机。", fg="#A2611E")
+            return
+
+        def closed(swapped):
+            self.pair_dialog = None
+            if swapped is None:
+                return
+            if swapped:
+                self.cam_boxes["top"].set(names["wrist"])
+                self.cam_boxes["wrist"].set(names["top"])
+            self.summary.configure(text="已核对画面。请保存配置。" if self.device_changes()
+                                   else "已核对画面，当前顺序与已保存的绑定一致。", fg=ACCENT)
+
+        from device_preview import DevicePreview
+        self.pair_dialog = DevicePreview(self.root, paths, closed)
 
     def selected_paths(self):
         # A disconnected camera keeps its identity across refreshes, even if
@@ -305,7 +390,7 @@ class Workspace:
         dialog = tk.Toplevel(self.root)
         dialog.withdraw()
         dialog.transient(self.root)
-        dialog.title("设备配置")
+        dialog.title(tr("设备配置"))
         dialog.resizable(False, False)
         body = tk.Frame(dialog, bg=WHITE, padx=22, pady=18)
         body.pack()
@@ -321,11 +406,11 @@ class Workspace:
             choice = action
             dialog.destroy()
 
-        ttk.Button(bar, text="放弃", style="Danger.TButton",
+        Button(bar, text="放弃", style="Danger.TButton",
                    command=lambda: finish("discard")).pack(side="left")
-        ttk.Button(bar, text="保存", style="Primary.TButton",
+        Button(bar, text="保存", style="Primary.TButton",
                    command=lambda: finish("save")).pack(side="right")
-        cancel = ttk.Button(bar, text="取消", command=dialog.destroy)
+        cancel = Button(bar, text="取消", command=dialog.destroy)
         cancel.pack(side="right", padx=8)
         dialog.bind("<Escape>", lambda _: dialog.destroy())
         dialog.update_idletasks()
@@ -374,7 +459,7 @@ class Workspace:
             default=device_file(role,name)
         except ValueError:
             default=None
-        labels=["设备默认 · "+(default.name if default else "ID 无效")]
+        labels=[tr("设备默认")+" · "+(default.name if default else tr("ID 无效"))]
         items=[(None,"")]
         saved=aliases(role)
         for alias,path in saved.items():
@@ -387,7 +472,7 @@ class Workspace:
         chosen=(self.joint_choices.get(role),self.joint_alias.get(role,""))
         if chosen not in items:
             items.append(chosen)
-            labels.append("临时 · "+chosen[0].name)
+            labels.append(tr("临时")+" · "+chosen[0].name)
         box=self.joint_boxes[role]
         self.joint_options[role]=items
         box.configure(values=labels)
@@ -400,20 +485,23 @@ class Workspace:
             if path is None:
                 raise ValueError("设备 ID 无效")
             data=check_joint_file(path,role)
-            status,color="格式通过",MUTED
+            status,color="文件有效 · 未核对",MUTED
+            valid = True
             detail=f"{len(data)} 个舵机的文件格式有效，尚未核对实机。"
         except (OSError,ValueError,RuntimeError) as error:
+            valid = False
             status="未找到" if str(error)=="找不到文件" else "检查失败"
             detail=str(error)
             color="#B62A3C"
         self.joint_status[role].configure(text=status,fg=color)
         if report:
             self.log(f"{ROLES[role]}　{path or '未指定文件'}\n{detail}\n")
-        return path if status=="格式通过" else None
+        return path if valid else None
 
     def log(self,text):
         self.transcript.configure(state="normal")
-        self.transcript.insert("end", text)
+        self.log_lines.append(text)
+        self.transcript.insert("end", tr(text))
         self.transcript.see("end")
         self.transcript.configure(state="disabled")
 
@@ -432,16 +520,16 @@ class Workspace:
                        if self.camera_paths.get(k) and not self.cam_boxes[k].get()]
             for role,box in self.cam_boxes.items():
                 if not box.get():
-                    box.set("未检测到所选相机" if self.camera_paths.get(role) else "选择 USB 相机")
+                    box.set(tr("未检测到所选相机" if self.camera_paths.get(role) else "选择 USB 相机"))
             if missing:
                 self.summary.configure(text="未找到所选的" + "、".join(missing) +
                                        "相机。请接回原 USB 接口并刷新。",fg="#A2611E")
             else:
-                self.summary.configure(text="按设备标识绑定。请在预览中核实左右视角，勿选笔记本内置相机。",fg=MUTED)
+                self.summary.configure(text="同名相机可用「预览与互换」核对。左侧应为顶部，右侧应为腕部。",fg=MUTED)
         except Exception as error:
             for box in self.cam_boxes.values():
                 box.configure(values=())
-                box.set("设备读取失败")
+                box.set(tr("设备读取失败"))
             self.summary.configure(text=str(error),fg="#A2611E")
 
     def device_fields(self):
@@ -465,10 +553,10 @@ class Workspace:
             if not ports_only:
                 KEYS.clear()
                 KEYS.update(cams)
-                self.summary.configure(text="已保存到本机。切换到采集或测试页可打开预览。", fg=ACCENT)
+                self.summary.configure(text="配置已保存到本机。", fg=ACCENT)
             return True
         except Exception as error:
-            messagebox.showwarning("请核对设备",str(error),parent=self.root)
+            messagebox.showwarning(tr("请核对设备"),tr(str(error)),parent=self.root)
             return False
 
     def inspect_devices(self):
@@ -478,7 +566,7 @@ class Workspace:
         try:
             validate_ports(fields)
         except ValueError as error:
-            messagebox.showwarning("请核对设备",str(error),parent=self.root)
+            messagebox.showwarning(tr("请核对设备"),tr(str(error)),parent=self.root)
             return
         paths={role:self.check_joint_choice(role,report=True) for role in ROLES}
         if not all(paths.values()):
@@ -486,9 +574,9 @@ class Workspace:
             return
         details="\n\n".join(f"{title}  {fields[role+'_port']}\n{paths[role]}"
                              for role,title in ROLES.items())
-        if not messagebox.askokcancel("只读核对实机",
-                f"{details}\n\n读取上述串口，比较六个舵机的 ID、零位和行程。请先退出其他控制程序。"
-                "核对不会使能舵机、写入参数或改变采集配置。",parent=self.root):
+        if not messagebox.askokcancel(tr("只读核对实机"),
+                tr(f"{details}\n\n读取上述串口，比较六个舵机的 ID、零位和行程。请先退出其他控制程序。"
+                "核对不会使能舵机、写入参数或改变采集配置。"),parent=self.root):
             return
         self.log("正在只读比对所选文件与实机参数。\n")
         args=["--inspect"]
@@ -502,12 +590,12 @@ class Workspace:
         try:
             fields = self.device_fields()
         except ValueError as error:
-            messagebox.showwarning("请核对设备", str(error), parent=self.root)
+            messagebox.showwarning(tr("请核对设备"), tr(str(error)), parent=self.root)
             return
         target = fields[role+"_id"] + ".json"
-        if not messagebox.askokcancel("校准"+ROLES[role],
-                f"将保存两臂的串口和设备 ID，并按设备 ID 使用 {target}。核对列表中的其他文件不会生效。\n"
-                f"连接 {fields[role+'_port']}，可能改变扭矩和舵机校准。请支撑机械臂，确认设备及周围空间。",
+        if not messagebox.askokcancel(tr("校准"+ROLES[role]),
+                tr(f"将保存两臂的串口和设备 ID，并按设备 ID 使用 {target}。核对列表中的其他文件不会生效。\n"
+                f"连接 {fields[role+'_port']}，可能改变扭矩和舵机校准。请支撑机械臂，确认设备及周围空间。"),
                 parent=self.root):
             return
         if self.persist(ports_only=True):
@@ -524,7 +612,7 @@ class Workspace:
                                   errors="replace",creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),
                                   env={**os.environ,"PYTHONUTF8":"1"})
         except OSError as error:
-            messagebox.showerror("校准启动失败",str(error),parent=self.root)
+            messagebox.showerror(tr("校准启动失败"),tr(str(error)),parent=self.root)
             return
         self.process=proc
         for b in [*self.cal_buttons,*self.joint_boxes.values(),*self.arm_fields,self.save_btn,self.scan_btn]:
@@ -553,9 +641,9 @@ class Workspace:
             chip.configure(fg=ACCENT if stage==("existing","middle","range")[i] else MUTED)
         self.hint.configure(text=text)
         for title,cmd in options:
-            ttk.Button(self.responses,text=title,style="Primary.TButton",command=lambda c=cmd:self.answer(stage+"/"+c)).pack(side="left",padx=(0,5))
+            Button(self.responses,text=title,style="Primary.TButton",command=lambda c=cmd:self.answer(stage+"/"+c)).pack(side="left",padx=(0,5))
         if options:
-            ttk.Button(self.responses,text="中止",command=lambda:self.answer("abort")).pack(side="right")
+            Button(self.responses,text="中止",command=lambda:self.answer("abort")).pack(side="right")
 
     def answer(self,text):
         self.prompt("wait")
@@ -585,7 +673,7 @@ class Workspace:
                 return
             if item.startswith("@device "):
                 _,role,state=item.split()
-                caption={"match":"参数一致","mismatch":"参数不符","error":"读取失败"}[state]
+                caption={"match":"实机匹配","mismatch":"参数不符","error":"读取失败"}[state]
                 self.joint_status[role].configure(text=caption,fg="#21725D" if state=="match" else "#B62A3C")
             elif item.startswith("@prompt "):
                 self.prompt(item.split()[1])
@@ -605,19 +693,6 @@ class Workspace:
         label(top,"相机标定",17,INK,True).pack(side="left",padx=(0,10))
         sessions=ttk.Combobox(top,state="readonly",width=25)
         sessions.pack(side="left",padx=(0,10))
-        canvas=tk.Canvas(outer,bg=PAPER,highlightthickness=0)
-        canvas.grid(row=1,column=0,sticky="nsew")
-        def update_bar(bar,first,last):
-            if float(first)<=0 and float(last)>=1:
-                bar.grid_remove()
-            else:
-                bar.grid()
-            bar.set(first,last)
-        for orient,options in (("vertical",dict(row=1,column=1,sticky="ns")),("horizontal",dict(row=2,column=0,sticky="ew"))):
-            scrollbar=ttk.Scrollbar(outer,orient=orient,command=canvas.yview if orient=="vertical" else canvas.xview)
-            scrollbar.grid(**options)
-            callback=lambda first,last,bar=scrollbar:update_bar(bar,first,last)
-            canvas.configure(**{("yscrollcommand" if orient=="vertical" else "xscrollcommand"):callback})
         parent=HERE/"camera_sessions"
         def open_session(path):
             if self.camera:
@@ -625,22 +700,13 @@ class Workspace:
                     return
                 self.camera.stop()
                 self.camera.win.destroy()
-            canvas.delete("all")
-            frame=tk.Frame(canvas,bg=PAPER)
-            win=canvas.create_window(0,0,anchor="nw",window=frame)
-            self.camera=cal.Studio(frame,path,start=False)
-            def resized(event=None):
-                width,height=frame.winfo_reqwidth(),frame.winfo_reqheight()
-                offset=max(0,(canvas.winfo_width()-width)//2)
-                if canvas.coords(win)!=[offset,0]:
-                    canvas.coords(win,offset,0)
-                canvas.configure(scrollregion=(0,0,width+offset*2,height))
-            canvas.bind("<Configure>",resized)
-            frame.bind("<Configure>",resized)
+            frame = tk.Frame(outer, bg=PAPER)
+            frame.grid(row=1, column=0, sticky="nsew", padx=18, pady=(0, 6))
+            self.camera = cal.Studio(frame, path, start=False)
             sessions.configure(values=[p.name for p in sorted(parent.iterdir(),reverse=True) if p.is_dir()])
             sessions.set(path.name)
         def import_copy():
-            src=filedialog.askdirectory(parent=self.root,title="导入历史标定批次（创建独立副本）")
+            src=filedialog.askdirectory(parent=self.root,title=tr("导入历史标定批次（创建独立副本）"))
             if not src:
                 return
             try:
@@ -649,10 +715,10 @@ class Workspace:
                 self.camera.history.set(True)
                 self.camera.toggle_history()
             except Exception as err:
-                messagebox.showerror("导入失败",str(err),parent=self.root)
+                messagebox.showerror(tr("导入失败"),tr(str(err)),parent=self.root)
         sessions.bind("<<ComboboxSelected>>",lambda e:open_session(parent/sessions.get()))
-        ttk.Button(top,text="新建批次",command=lambda:open_session(parent/cal.stamp())).pack(side="left")
-        ttk.Button(top,text="导入历史批次",command=import_copy).pack(side="left",padx=6)
+        Button(top,text="新建批次",command=lambda:open_session(parent/cal.stamp())).pack(side="left")
+        Button(top,text="导入历史批次",command=import_copy).pack(side="left",padx=6)
         label(top,"换板位先拍顶部验收，随后拍腕部。",9,MUTED).pack(side="right")
         paths=sorted(p for p in parent.glob("*") if p.is_dir())
         open_session(paths[-1] if paths else parent/cal.stamp())

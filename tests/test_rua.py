@@ -125,6 +125,51 @@ class Attended(unittest.TestCase):
         bus.sync_write.assert_not_called()
         bus.disconnect.assert_called_once_with(disable_torque=False)
 
+    def test_plan_indicator_and_expiry_never_send_a_command(self):
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        app = gui.RecorderWindow(root)
+        app.workspace.select("rua")
+        ui = app.workspace.rua
+        run = self.run_mock
+        ui.out, ui.busy, ui.run = self.folder, True, run
+        ui.display(self.data)
+        file = self.folder / "plan.json"
+        run.seen = time.monotonic()
+        cases = [
+            (None, "等待计划"),
+            ("{", "计划格式有误"),
+            (json.dumps({**json.loads(self.raw), "token": "previous"}), "等待本次计划"),
+            (json.dumps({**json.loads(self.raw), "eef": []}), "计划格式有误"),
+            (self.raw, "可预览"),
+        ]
+        with patch.object(panel, "preview", wraps=preview) as check:
+            for payload, status in cases:
+                if payload:
+                    file.write_text(payload, encoding="utf-8")
+                ui.controls()
+                self.assertIn(status, ui.plan_status.source_text)
+                self.assertIn(" s", ui.plan_status.source_text)
+                self.assertTrue(run.input.empty())
+            check.assert_not_called()
+            ui.plan_btn.invoke()
+            check.assert_called_once()
+        run.seen -= 76
+        ui.update_plan_state()
+        self.assertIn("已过期", ui.plan_status.source_text)
+        for button in (ui.copy_btn, ui.plan_btn, ui.execute_btn):
+            self.assertTrue(button.instate(["disabled"]))
+        self.assertFalse(ui.refresh_btn.instate(["disabled"]))
+        self.assertTrue(run.input.empty())
+        run.bus.enable_torque.assert_not_called()
+        run.bus.sync_write.assert_not_called()
+        ui.dismiss()
+        run.seen = time.monotonic()
+        ui.controls()
+        self.assertFalse(ui.plan_btn.instate(["disabled"]))
+        self.assertEqual(file.read_text(encoding="utf-8"), self.raw)
+
     def test_no_automatic_handoff_and_readonly_replay(self):
         root = tk.Tk()
         root.withdraw()

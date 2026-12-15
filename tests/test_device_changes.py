@@ -4,14 +4,19 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
+import time
 import tkinter as tk
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "station"))
 import settings
 import so101_review_gui as gui
 import workbench as ui
+from camera_pair import LivePreview
 
 
 class DeviceChangesTest(unittest.TestCase):
@@ -75,6 +80,54 @@ class DeviceChangesTest(unittest.TestCase):
         self.assertEqual(json.loads(self.profile.read_text())["follower_id"], "follower_test")
         self.assertEqual(settings.value("follower_id"), "follower_test")
         self.assertFalse(self.worker.called)
+
+    def test_preview_uses_uncommitted_paths_and_rechecks_identity(self):
+        draft = {"top": self.paths["wrist"], "wrist": self.paths["top"]}
+        stream = LivePreview(bindings=draft)
+        with patch("camera_pair.device_rows", return_value=self.rows) as scan:
+            stream.indices = stream.selected_indices()
+            self.assertEqual(stream.indices, {"top": 1, "wrist": 0})
+            stream.check_selection()
+            scan.return_value = self.rows[::-1]
+            with self.assertRaises(RuntimeError):
+                stream.check_selection()
+            scan.return_value = self.rows[:1]
+            with self.assertRaises(RuntimeError):
+                stream.selected_indices()
+        self.assertEqual(ui.KEYS, self.paths)
+
+    def test_preview_swap_cancel_and_stale_frames(self):
+        w = self.w
+        top = np.zeros((480, 640, 3), dtype=np.uint8)
+        wrist = np.full_like(top, 255)
+        for accept in (False, True):
+            stream = Mock(indices={"top": 0, "wrist": 1}, stopping=threading.Event(), error=None)
+            stream.is_alive.side_effect = lambda: not stream.stopping.is_set()
+            frames = {"top": top, "wrist": wrist}
+            stream.latest = (time.monotonic() - 5, frames)
+            with patch("device_preview.LivePreview", return_value=stream) as factory:
+                w.preview_pair_btn.invoke()
+                factory.assert_called_once_with(bindings=self.paths)
+                dialog = w.pair_dialog
+                self.assertTrue(dialog.apply_btn.instate(["disabled"]))
+                dialog.close(True)
+                self.assertFalse(dialog.closing)
+                stream.latest = (time.monotonic(), frames)
+                dialog.render()
+                self.assertIs(dialog.views[0].frame, top)
+                dialog.swap_btn.invoke()
+                self.assertIs(dialog.views[0].frame, wrist)
+                self.assertEqual(dialog.views[0].index, 1)
+                w.select("test")
+                self.assertEqual(w.page, "devices")
+                dialog.close(accept)
+                self.root.wait_window(dialog)
+                self.assertIsNone(w.pair_dialog)
+                self.assertEqual(w.cam_boxes["top"].current(), int(accept))
+                self.assertEqual(w.cam_boxes["wrist"].current(), int(not accept))
+                self.assertEqual(ui.KEYS, self.paths)
+                self.assertFalse(self.profile.exists())
+        self.worker.assert_not_called()
 
     def test_refresh_keeps_physical_selection_across_index_changes(self):
         w = self.w

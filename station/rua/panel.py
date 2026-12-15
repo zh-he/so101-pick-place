@@ -1,6 +1,7 @@
 """Attended Robot-Use Agent handoff. No command file is executed automatically."""
 
 import json
+import math
 import os
 import queue
 import threading
@@ -16,6 +17,7 @@ from joint_files import check_joint_file, device_file
 from PIL import Image
 from settings import HERE, save_values, value
 from so101_station_view import CameraPane
+from studio_i18n import Button, FlatButton, current_language, tr
 from studio_theme import ACCENT, FONT, INK, MUTED, PAPER, WHITE
 from workbench import DEFAULTS, label
 
@@ -25,6 +27,27 @@ from .session import Session, serial_for
 
 ROOT = HERE / "rua_sessions"
 CALIBRATION = HERE.parent / "real2sim2real" / "stats" / "calibration.json"
+
+
+def plan_notice(folder, observation):
+    """Read only the file envelope. A match is not motion approval or an IK check."""
+    try:
+        cmd = json.loads(read_plan(folder / "plan.json"))
+    except FileNotFoundError:
+        return "等待计划"
+    except (ValueError, RecursionError):
+        return "计划格式有误"
+    except (OSError, RuntimeError):
+        return "计划暂不可读"
+    if (not isinstance(cmd, dict) or set(cmd) != {"obs", "token", "rate", "eef"}
+            or type(cmd["obs"]) is not int or not isinstance(cmd["token"], str)
+            or not cmd["token"] or type(cmd["rate"]) not in (int, float)
+            or not isinstance(cmd["eef"], list) or not cmd["eef"]
+            or not all(isinstance(row, list) and len(row) == 6 for row in cmd["eef"])):
+        return "计划格式有误"
+    if (cmd["obs"], cmd["token"]) != (observation["obs"], observation["token"]):
+        return "等待本次计划"
+    return "可预览"
 
 
 def calibration(path, name):
@@ -70,19 +93,21 @@ class Panel:
         self.frames = {}
         self.pick = ttk.Combobox(title, state="readonly", width=10, font=(FONT, 10))
         self.pick.bind("<<ComboboxSelected>>", self.select_frame)
-        self.open_btn = ttk.Button(title, text="打开记录", style="Link.TButton", command=self.open_dir)
+        self.open_btn = Button(title, text="打开记录", style="Link.TButton", command=self.open_dir)
         self.open_btn.pack(side="right")
-        self.history_btn = ttk.Button(title, text="回看观测", style="Nav.TButton", command=self.replay)
+        self.history_btn = Button(title, text="回看观测", style="Nav.TButton", command=self.replay)
         self.history_btn.pack(side="right", padx=(6, 8))
-        self.cal_btn = ttk.Button(title, text="选择外参", style="Nav.TButton", command=self.choose_cal)
+        self.cal_btn = Button(title, text="选择外参", style="Nav.TButton", command=self.choose_cal)
         self.cal_btn.pack(side="right")
         row = tk.Frame(page, bg=PAPER)
         row.grid(row=1, column=0, sticky="ew", pady=(0, 13))
         label(row, "任务指令", 10, INK, True).pack(side="left", padx=(0, 12))
-        self.task = tk.StringVar(root, value="把紫色方块放进黑色收纳杯")
+        self.task = tk.StringVar(root, value=tr("把紫色方块放进黑色收纳杯"))
+        self.task_edited = False
+        self.task.trace_add("write", lambda *_: setattr(self, "task_edited", True))
         self.entry = ttk.Entry(row, textvariable=self.task, font=(FONT, 11))
         self.entry.pack(side="left", fill="x", expand=True)
-        self.start_btn = ttk.Button(row, text="连接并观察", command=self.start, style="Primary.TButton")
+        self.start_btn = Button(row, text="连接并观察", command=self.start, style="Primary.TButton")
         self.start_btn.pack(side="right", padx=(12, 0))
         cameras = tk.Frame(page, bg=PAPER)
         cameras.grid(row=2, column=0, sticky="nsew")
@@ -95,8 +120,16 @@ class Panel:
             self.views.append(view)
         bar = tk.Frame(page, bg=WHITE, padx=17, pady=12)
         bar.grid(row=3, column=0, sticky="ew", pady=(12, 0))
-        self.pose = label(bar, "末端位姿", 11, INK, True)
-        self.pose.pack(fill="x")
+        header = tk.Frame(bar, bg=WHITE)
+        header.pack(fill="x")
+        self.plan_status = label(header, "", 10, ACCENT, True)
+        self.plan_status.pack(side="right", padx=(10, 0))
+        self.next_check = 0
+        self.expiry = None
+        self.execute_btn = None
+        self.pose = label(header, "末端位姿", 11, INK, True)
+        self.pose.pack(side="left", fill="x", expand=True)
+        self.pose.bind("<Configure>", lambda e: self.pose.configure(wraplength=max(150, e.width-5)))
         self.tip = label(
             bar, "连接后只读取双相机和从臂状态。将观测交给 Codex，预览目标后再确认执行。", 10, MUTED
         )
@@ -106,7 +139,7 @@ class Panel:
         buttons.grid(row=4, column=0, sticky="ew", pady=(12, 0))
 
         def button(title, command, primary=False, side="left"):
-            b = ttk.Button(
+            b = Button(
                 buttons, text=title, command=command, style="Primary.TButton" if primary else "TButton"
             )
             b.pack(side=side, padx=(0, 8) if side == "left" else (8, 0))
@@ -115,7 +148,7 @@ class Panel:
         self.copy_btn = button("复制给 Codex", self.copy)
         self.refresh_btn = button("重新观察", lambda: self.send("observe"))
         self.plan_btn = button("预览 EEF", self.preview, True)
-        self.stop_btn = tk.Button(
+        self.stop_btn = FlatButton(
             buttons,
             text="停止发送  Esc",
             bg="#B8424B",
@@ -145,6 +178,54 @@ class Panel:
         self.stop_btn.configure(bg="#B8424B" if self.busy else "#E6EAF3", disabledforeground="#8390A7")
         switch(self.stop_btn, self.busy)
         switch(self.open_btn, self.out is not None)
+        replay = not self.busy and bool(self.frames)
+        self.start_btn.configure(text="退出回看并连接" if replay else "连接并观察",
+                                 style="Nav.TButton" if replay else "Primary.TButton")
+        self.next_check = 0
+        self.update_plan_state()
+
+    def update_plan_state(self):
+        # The indicator checks only the file envelope. IK and approval stay in preview().
+        if not self.busy or self.ready is None or self.run.pause.is_set():
+            self.plan_status.configure(text="")
+            return
+        now = time.monotonic()
+        left = max(0, math.ceil(75 - (now - self.run.seen)))
+        if now < self.next_check and left:
+            return
+        if self.next_check == float("inf") and not left:
+            return
+        self.next_check = now + .24 if left else float("inf")
+        color = "#A45212" if left <= 15 else ACCENT
+        if not left:
+            state = "观测已过期 · 请重新观察"
+            color = "#AF263B"
+            for btn in (self.plan_btn, self.copy_btn):
+                btn.configure(state="disabled")
+        else:
+            state = plan_notice(self.out, self.ready)
+            if state in ("计划格式有误", "计划暂不可读"):
+                color = "#A45212"
+            state = f"{state}   ·   {left} s"
+        self.plan_status.configure(text=state, fg=color)
+        if self.dialog is not None and self.dialog.winfo_exists() and self.expiry is not None:
+            self.expiry.configure(text=f"{left} s" if left else "观测已过期", fg=color)
+            if not left and self.execute_btn:
+                self.execute_btn.configure(state="disabled")
+
+    def relabel(self):
+        if not self.busy and not self.frames and not self.task_edited:
+            self.task.set(tr("把紫色方块放进黑色收纳杯"))
+            self.task_edited = False
+        for view in self.views:
+            view.draw()
+        if self.dialog is not None and self.dialog.winfo_exists():
+            self.dialog.title(tr("RUA · 末端轨迹预览"))
+            for column in self.table["columns"]:
+                self.table.heading(column, text=tr(column))
+            self.table.set(self.table.get_children()[0], "目标", tr("起点"))
+            for index, name in enumerate(("俯视   X / Y", "侧视   X / Z")):
+                self.graph.itemconfigure(f"axis{index}", text=tr(name))
 
     def detach(self):
         self.root.unbind("<Escape>", self.escape)
@@ -159,7 +240,7 @@ class Panel:
     def choose_cal(self):
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="选择相机外参 calibration.json",
+            title=tr("选择相机外参 calibration.json"),
             initialdir=str(self.cal_file.parent),
             filetypes=[("相机标定", "*.json")],
         )
@@ -197,9 +278,9 @@ class Panel:
             if name not in bindings:
                 note += "首次使用将记住从臂序列号及两台相机的绑定。\n"
             if not messagebox.askokcancel(
-                "连接并录像",
-                f"从臂 {name}  ·  {port}  ·  {serial}\n顶部 USB {indices['top']}   /   腕部 USB {indices['wrist']}\n"
-                f"外参   {self.cal_file}\n{note}\n请确认设备、工作区及现场断电条件。此步只观察和录像，不使能。",
+                tr("连接并录像"),
+                tr(f"从臂 {name}  ·  {port}  ·  {serial}\n顶部 USB {indices['top']}   /   腕部 USB {indices['wrist']}\n"
+                f"外参   {self.cal_file}\n{note}\n请确认设备、工作区及现场断电条件。此步只观察和录像，不使能。"),
                 parent=self.root,
                 default="cancel",
             ):
@@ -239,9 +320,9 @@ class Panel:
             return
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="选择 RUA 会话 actions.jsonl 或观测 obsNN.json",
+            title=tr("选择 RUA 会话 actions.jsonl 或观测 obsNN.json"),
             initialdir=str(ROOT if ROOT.is_dir() else HERE),
-            filetypes=[("RUA 会话与观测", "actions.jsonl obs*.json instruction_image_state_eef.jsonl")],
+            filetypes=[(tr("RUA 会话与观测"), "actions.jsonl obs*.json instruction_image_state_eef.jsonl")],
         )
         if not path:
             return
@@ -301,6 +382,15 @@ class Panel:
             "eef 为 1–5 行 [基座 x mm,y mm,z mm,俯仰角°,翻腕角°,夹爪开度%]。闭爪与释放单独成段。"
             "只生成计划，等待我在工作台预览和确认，不操作硬件。"
         )
+        if current_language() == "en":
+            text = (
+                f"Act as the Robot-Use Agent. Read {request}, the current two images and calibration.json "
+                "from its folder. Plan one segment using the instruction, current images and state only. "
+                "Do not use past trajectories. Save plan.json with the current obs, token, rate (1–18) "
+                "and eef (1–5 rows of [base x mm, y mm, z mm, pitch deg, roll deg, gripper open %]). "
+                "Separate closing and releasing into individual segments. Plan only. Wait for preview "
+                "and confirmation in the workbench. Do not operate hardware."
+            )
         self.root.clipboard_clear()
         self.root.clipboard_append(text)
         self.tip.configure(
@@ -308,6 +398,7 @@ class Panel:
         )
 
     def dismiss(self):
+        self.execute_btn = self.expiry = None
         if self.dialog is not None and self.dialog.winfo_exists():
             self.dialog.destroy()
         self.dialog = None
@@ -326,8 +417,8 @@ class Panel:
     def finish(self):
         if self.busy and self.ready:
             if self.run.armed and not messagebox.askokcancel(
-                "结束录像",
-                "仅当已回到起点且夹爪空载时才会关闭扭矩。请确认机械臂已稳定支撑。",
+                tr("结束录像"),
+                tr("仅当已回到起点且夹爪空载时才会关闭扭矩。请确认机械臂已稳定支撑。"),
                 parent=self.root,
                 default="cancel",
             ):
@@ -355,7 +446,7 @@ class Panel:
                     self.badge.configure(text="已停止" if self.run.armed else "会话结束")
                     if self.run.armed:
                         self.tip.configure(text="已停止发送，电机可能仍有扭矩。请确保现场安全并检查供电。")
-                    elif not self.tip.cget("text").startswith("停止"):
+                    elif not self.tip.source_text.startswith("停止"):
                         self.tip.configure(text="已结束，可打开记录查看录像和观测。")
                     for view in self.views:
                         if view.mode == "live":
@@ -377,11 +468,12 @@ class Panel:
                     self.tip.configure(text=item)
                 else:
                     self.badge.configure(text=item)
-                    if "等待 EEF" in item and not self.tip.cget("text").startswith(("拒绝", "请先")):
+                    if "等待 EEF" in item and not self.tip.source_text.startswith(("拒绝", "请先")):
                         self.tip.configure(
                             text="将最新观测复制给 Codex，生成 plan.json 后预览。超过 75 秒请重新观察。"
                         )
         except queue.Empty:
+            self.update_plan_state()
             self.job = self.root.after(70, self.poll)
             pair = self.run.video.pair
             if self.ready is None and self.run.video.record_motion.is_set() and pair:
@@ -411,7 +503,7 @@ class Panel:
         self.dismiss()
         win = self.dialog = tk.Toplevel(self.root, bg=WHITE, padx=20, pady=16)
         win.transient(self.root)
-        win.title("RUA · 末端轨迹预览")
+        win.title(tr("RUA · 末端轨迹预览"))
         win.bind("<Escape>", self.stop if self.busy else lambda _: self.dismiss())
         label(
             win,
@@ -423,19 +515,19 @@ class Panel:
         label(win, "基座坐标系    ·    位置 mm    /    角度 °    /    开度 %", 10, MUTED).pack(
             anchor="w", pady=(4, 8)
         )
-        table = ttk.Treeview(
+        table = self.table = ttk.Treeview(
             win,
             show="headings",
             columns=("目标", "X", "Y", "Z", "俯仰", "翻腕", "开度"),
             height=len(targets) + 1,
         )
         for column in table["columns"]:
-            table.heading(column, text=column)
+            table.heading(column, text=tr(column))
             table.column(column, width=77, anchor="center")
         for i, row in enumerate(np.vstack((eef(path[0]), targets))):
-            table.insert("", "end", values=["起点" if not i else i, *[f"{x:.2f}" for x in row]])
+            table.insert("", "end", values=[tr("起点") if not i else i, *[f"{x:.2f}" for x in row]])
         table.pack(fill="x")
-        graph = tk.Canvas(win, width=540, height=135, bg=PAPER, highlightthickness=0)
+        graph = self.graph = tk.Canvas(win, width=540, height=135, bg=PAPER, highlightthickness=0)
         graph.pack(fill="x", pady=10)
         xyz = np.array([eef(q)[:3] for q in np.vstack((path[:: max(1, len(path) // 120)], path[-1]))])
         for i, axis in enumerate((1, 2)):
@@ -444,7 +536,7 @@ class Panel:
             scale = np.min([220, 88] / np.maximum(1, np.ptp(xy, axis=0)))
             xy = (xy - center) * [scale, -scale] + [135 + i * 270, 76]
             graph.create_text(
-                135 + i * 270, 14, text=("俯视   X / Y", "侧视   X / Z")[i], fill=MUTED, font=(FONT, 9)
+                135 + i * 270, 14, tags=(f"axis{i}",), text=tr(("俯视   X / Y", "侧视   X / Z")[i]), fill=MUTED, font=(FONT, 9)
             )
             graph.create_line(*xy.ravel().tolist(), fill=ACCENT, width=2, arrow="last")
             for (x, y), c in zip((xy[0], xy[-1]), (MUTED, ACCENT)):
@@ -459,7 +551,7 @@ class Panel:
         ).pack(anchor="w")
         buttons = tk.Frame(win, bg=WHITE)
         buttons.pack(fill="x", pady=(12, 0))
-        ttk.Button(buttons, text="关闭预览", command=self.dismiss).pack(side="left")
+        Button(buttons, text="关闭预览", command=self.dismiss).pack(side="left")
         if self.busy:
             token = self.ready["token"]
 
@@ -471,17 +563,20 @@ class Panel:
                     self.tip.configure(text="观测已过期，请重新观察。")
                     return
                 if messagebox.askyesno(
-                    "确认执行本段",
-                    "即将使能从臂并执行预览中的动作。请确认现场无人、路径无障碍且可随时断电。只执行这一段吗？",
+                    tr("确认执行本段"),
+                    tr("即将使能从臂并执行预览中的动作。请确认现场无人、路径无障碍且可随时断电。只执行这一段吗？"),
                     parent=win,
                     default="no",
                 ):
                     if self.ready and self.ready["token"] == token:
                         self.send(raw)
 
-            ttk.Button(buttons, text="确认执行本段", style="Primary.TButton", command=execute).pack(
-                side="right"
-            )
+            self.execute_btn = Button(buttons, text="确认执行本段", style="Primary.TButton", command=execute)
+            self.execute_btn.pack(side="right")
+            self.expiry = label(buttons, "", 10, ACCENT, True)
+            self.expiry.pack(side="right", padx=15)
+            self.next_check = 0
+            self.update_plan_state()
         win.update_idletasks()
         win.geometry(
             f"+{max(0,self.root.winfo_rootx()+(self.root.winfo_width()-win.winfo_width())//2)}+{max(0,self.root.winfo_rooty()+85)}"

@@ -1,6 +1,7 @@
 """Compact live alignment table for the SO-101 workstation."""
 import time
 import tkinter as tk
+from studio_i18n import Label
 
 from so101_episode_control import ALIGNMENT_HOLD_SECONDS, JOINTS, START_TOLERANCES
 
@@ -52,7 +53,7 @@ class AlignmentPanel(tk.Frame):
             )
 
     def _label(self, text, *, color=INK, font=FONT, anchor="center"):
-        return tk.Label(self, text=text, bg=PAPER, fg=color, font=font,
+        return Label(self, text=text, bg=PAPER, fg=color, font=font,
                         anchor=anchor, bd=0, padx=0, pady=0)
 
     def show_reading(self, reading, phase):

@@ -1,6 +1,7 @@
 """Local shortcuts to read-only calibration files, separate from LeRobot device bindings."""
 from pathlib import Path
 import tkinter as tk
+from studio_i18n import Button, Label, tr
 from tkinter import filedialog, ttk
 
 from joint_files import calibration_dir, check_joint_file
@@ -38,7 +39,7 @@ class JointFileDialog(tk.Toplevel):
     def __init__(self, parent, role, title, current, alias, on_select):
         super().__init__(parent, bg=WHITE)
         self.withdraw()
-        self.title(title + "核对文件")
+        self.title(tr(title + "核对文件"))
         self.transient(parent)
         self.resizable(False, False)
         self.role, self.editing, self.on_select = role, alias, on_select
@@ -50,21 +51,21 @@ class JointFileDialog(tk.Toplevel):
         pane.columnconfigure(0, weight=1)
 
         def label(row, text, size=10, color=INK):
-            w = tk.Label(pane, text=text, bg=WHITE, fg=color, font=(FONT,size),
+            w = Label(pane, text=text, bg=WHITE, fg=color, font=(FONT,size),
                          justify="left", anchor="w", wraplength=496)
             w.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(9,4))
             return w
 
-        tk.Label(pane, text=self.title(), font=(FONT,15,"bold"), fg=INK, bg=WHITE).grid(
+        Label(pane, text=self.title(), font=(FONT,15,"bold"), fg=INK, bg=WHITE).grid(
             row=0, column=0, sticky="w")
-        self.new_btn = ttk.Button(pane, text="新增", style="Link.TButton", command=self.new)
+        self.new_btn = Button(pane, text="新增", style="Link.TButton", command=self.new)
         if alias:
             self.new_btn.grid(row=0, column=1, sticky="e")
         label(1, "文件夹")
         self.folder = ttk.Entry(pane, textvariable=self.directory, width=45, font=("Segoe UI",10))
         self.folder.grid(row=2, column=0, sticky="ew")
         self.folder.bind("<Return>", lambda _: self.scan())
-        self.browse_btn = ttk.Button(pane, text="  浏览", image=icon(pane,"folder",INK,16),
+        self.browse_btn = Button(pane, text="  浏览", image=icon(pane,"folder",INK,16),
                                      compound="left", command=self.browse)
         self.browse_btn.grid(row=2, column=1, padx=(8,0))
         label(3, "校准文件")
@@ -80,12 +81,12 @@ class JointFileDialog(tk.Toplevel):
         self.note.configure(height=2)
         bar = tk.Frame(pane, bg=WHITE)
         bar.grid(row=9, column=0, columnspan=2, sticky="ew", pady=(8,0))
-        self.remove_btn = ttk.Button(bar, text="移除别名", style="Link.TButton", command=self.remove)
+        self.remove_btn = Button(bar, text="移除别名", style="Link.TButton", command=self.remove)
         if alias:
             self.remove_btn.pack(side="left")
-        self.apply_btn = ttk.Button(bar, style="Primary.TButton", command=self.apply)
+        self.apply_btn = Button(bar, style="Primary.TButton", command=self.apply)
         self.apply_btn.pack(side="right")
-        ttk.Button(bar, text="取消", command=self.destroy).pack(side="right", padx=8)
+        Button(bar, text="取消", command=self.destroy).pack(side="right", padx=8)
         self.bind("<Escape>",lambda _: self.destroy())
         self.directory.trace_add("write", self.folder_changed)
         self.alias.trace_add("write", self.update_button)
@@ -128,7 +129,7 @@ class JointFileDialog(tk.Toplevel):
             start = self.location()
         except (ValueError, OSError, RuntimeError):
             start = Path.home()
-        selected = filedialog.askdirectory(parent=self, title="选择校准文件所在目录",
+        selected = filedialog.askdirectory(parent=self, title=tr("选择校准文件所在目录"),
                                             initialdir=str(start), mustexist=True)
         if selected:
             self.directory.set(str(Path(selected)))

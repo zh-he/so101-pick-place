@@ -1,4 +1,5 @@
 {
+  "language": "zh",
   "leader_port": "COM6",
   "leader_id": "leader_v2",
   "follower_port": "COM5",

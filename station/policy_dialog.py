@@ -9,6 +9,7 @@ from policy_options import NEW_POLICY, LOCAL_RUN, SSH_RUN, FAMILIES, Policy, Rou
 from so101_dp60k import WORKER_ENDPOINTS, COTRAIN, remote_host, execution_limit
 from remote_browser import RemoteBrowser
 from act_ensemble import DEFAULT_INTERVAL
+from studio_i18n import Button, Label, Checkbutton, tr, Choice, policy_caption
 from studio_theme import FONT, WHITE, INK, MUTED, LINE, icon
 
 CUSTOM = "自定义远程服务"
@@ -34,14 +35,14 @@ def edit_settings(
 
     win = tk.Toplevel(parent, bg=WHITE)
     win.withdraw()
-    win.title("推理设置" if is_eval else "批次设置")
+    win.title(tr("推理设置" if is_eval else "批次设置"))
     win.transient(parent)
     compact = win.winfo_screenheight() < 855
     pane = tk.Frame(win, bg=WHITE, padx=24, pady=8 if compact else 17)
     pane.pack(fill="both", expand=True)
 
     def label(group, text, size=10, color=INK, bold=False, **kw):
-        return tk.Label(
+        return Label(
             group,
             text=text,
             font=(FONT, size, "bold" if bold else "normal"),
@@ -79,8 +80,8 @@ def edit_settings(
         model_box = tk.Frame(group, bg=WHITE)
         model_box.pack(side="left", fill="x", expand=True, padx=(0, 16))
         label(model_box, "策略配置").pack(anchor="w")
-        selector = ttk.Combobox(
-            model_box,
+        selector = Choice(
+            model_box, formatter=lambda key: policy_caption(key, policies),
             state="readonly",
             textvariable=preset,
             values=(NEW_POLICY, *policies, *MODES, CUSTOM),
@@ -117,7 +118,7 @@ def edit_settings(
         def combo(title, var, choices, width):
             box = cell(line, 12)
             label(box, title).pack(fill="x")
-            cb = ttk.Combobox(
+            cb = Choice(
                 box, textvariable=var, values=choices, state="readonly", font=(FONT, 10), width=width
             )
             cb.pack(fill="x", pady=(5, 0))
@@ -141,7 +142,7 @@ def edit_settings(
                 extra.pack_forget()
             place()
 
-        ttk.Checkbutton(host_row, text="高级", variable=details, command=more).pack(
+        Checkbutton(host_row, text="高级", variable=details, command=more).pack(
             side="left", padx=(8, 0), anchor="s"
         )
 
@@ -191,13 +192,13 @@ def edit_settings(
             start = Path(path.get().strip()).expanduser()
             chosen = filedialog.askdirectory(
                 parent=win,
-                title="选择模型目录或其上一级目录",
+                title=tr("选择模型目录或其上一级目录"),
                 initialdir=str(start if start.is_dir() else Path.home()),
                 mustexist=True,
             )
             chosen_path(chosen)
 
-        browse_btn = ttk.Button(
+        browse_btn = Button(
             bar, text="  浏览", image=icon(bar, "folder", INK, 16), compound="left", command=browse
         )
         browse_btn.pack(side="right", padx=(8, 0))
@@ -218,7 +219,7 @@ def edit_settings(
         sample_entry.pack(fill="x", pady=(5, 0))
         prompt = tk.Frame(advanced, bg=WHITE)
         entry(prompt, "任务指令", task, 42)
-        toggle = ttk.Checkbutton(advanced, text="RTC　执行时提前预测下一段动作", variable=rtc)
+        toggle = Checkbutton(advanced, text="RTC　执行时提前预测下一段动作", variable=rtc)
 
         def act_label():
             step_label.configure(
@@ -235,13 +236,13 @@ def edit_settings(
                 steps.set(plain_steps.get())
             act_label()
 
-        blend = ttk.Checkbutton(
+        blend = Checkbutton(
             advanced,
             text="时间集成　融合多次预测中对应同一时刻的动作",
             variable=ensemble,
             command=change_ensemble,
         )
-        ttk.Checkbutton(pane, text="辅助起步　先执行示范中的起步动作，再交给策略", variable=assisted).pack(
+        Checkbutton(pane, text="辅助起步　先执行示范中的起步动作，再交给策略", variable=assisted).pack(
             anchor="w"
         )
     else:
@@ -265,15 +266,15 @@ def edit_settings(
             if not start.is_dir():
                 start = start.parent if start.parent.is_dir() else Path.home()
             chosen = filedialog.askdirectory(
-                parent=win, title="选择示范保存目录", initialdir=str(start), mustexist=True
+                parent=win, title=tr("选择示范保存目录"), initialdir=str(start), mustexist=True
             )
             if chosen:
                 set_directory(Path(chosen))
 
-        ttk.Button(
+        Button(
             bar, text="  浏览", image=icon(bar, "folder", INK, 16), compound="left", command=browse
         ).pack(side="right", padx=(8, 0))
-        ttk.Button(
+        Button(
             top, text="恢复默认目录", style="Link.TButton", command=lambda: set_directory(DATASETS)
         ).pack(side="right")
         label(paths, "每批自动新建带时间戳的子目录。应用后记住此位置。", 9, MUTED).pack(fill="x", pady=(6, 0))
@@ -438,7 +439,7 @@ def edit_settings(
 
     def remove_policy():
         profile = policies[preset.get()]
-        if messagebox.askyesno("移除策略", f"从工作台移除「{profile.name}」？模型文件将保留。", parent=win):
+        if messagebox.askyesno(tr("移除策略"), tr(f"从工作台移除「{profile.name}」？模型文件将保留。"), parent=win):
             try:
                 on_apply(target, None, None, old_profile=profile)
             except (OSError, ValueError, RuntimeError) as exc:
@@ -482,14 +483,14 @@ def edit_settings(
         win.destroy()
 
     if is_eval:
-        reset_btn = ttk.Button(
+        reset_btn = Button(
             top, text="恢复预设", style="Link.TButton", command=lambda: show_options(reset=True)
         )
-        copy_btn = ttk.Button(top, text="另存为新策略", style="Link.TButton", command=copy_policy)
-        delete_btn = ttk.Button(top, text="移除", style="Link.TButton", command=remove_policy)
-        selector.bind("<<ComboboxSelected>>", show_options)
+        copy_btn = Button(top, text="复制为新策略", style="Link.TButton", command=copy_policy)
+        delete_btn = Button(top, text="移除", style="Link.TButton", command=remove_policy)
+        selector.bind("<<ComboboxSelected>>", show_options, add="+")
         for cb in (kind_box, run_box):
-            cb.bind("<<ComboboxSelected>>", render_fields)
+            cb.bind("<<ComboboxSelected>>", render_fields, add="+")
         win.inference_entries = (target_field, folder, step_entry, sample_entry)
         win.fields = dict(
             preset=selector,
@@ -505,9 +506,9 @@ def edit_settings(
             samples=samples,
             rtc=rtc,
         )
-        remember_btn = ttk.Checkbutton(footer, text="记住此预设的目录", variable=remember)
-    ttk.Button(footer, text="应用设置", style="Primary.TButton", command=apply).pack(side="right")
-    ttk.Button(footer, text="取消", command=win.destroy).pack(side="right", padx=8)
+        remember_btn = Checkbutton(footer, text="记住此预设的目录", variable=remember)
+    Button(footer, text="应用设置", style="Primary.TButton", command=apply).pack(side="right")
+    Button(footer, text="取消", command=win.destroy).pack(side="right", padx=8)
     win.bind("<Escape>", lambda _: win.destroy())
     if is_eval:
         show_options()

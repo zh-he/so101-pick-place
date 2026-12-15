@@ -1,5 +1,6 @@
 """Light native theme. Tk owns focus, hit testing and keyboard navigation."""
 import tkinter as tk
+from studio_i18n import Label
 from tkinter import ttk
 from PIL import Image, ImageDraw, ImageTk
 
@@ -190,6 +191,6 @@ def panel(parent, *, style="Card.TFrame", x=22, y=18):
 def heading(parent, name, text):
     row = tk.Frame(parent,bg=WHITE)
     row.pack(fill="x")
-    tk.Label(row,image=icon(parent,name,size=21),bg=WHITE,bd=0).pack(side="left",padx=(0,9))
-    tk.Label(row,text=text,font=(FONT,13,"bold"),fg=INK,bg=WHITE).pack(side="left")
+    Label(row,image=icon(parent,name,size=21),bg=WHITE,bd=0).pack(side="left",padx=(0,9))
+    Label(row,text=text,font=(FONT,13,"bold"),fg=INK,bg=WHITE).pack(side="left")
     return row

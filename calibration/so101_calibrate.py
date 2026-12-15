@@ -421,6 +421,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "calib_data"
 sys.path.insert(0, str(ROOT.parent / "station"))
 from camera_pair import KEYS as DEVICE_MATCH, camera_indices
+from studio_i18n import Button, Label, Checkbutton, Choice, tr
 from settings import value
 PORT, ROBOT_ID = value("follower_port","COM5"), value("follower_id","follower_v4")
 STEPS = {
@@ -556,7 +557,7 @@ class Studio:
         self.history=tk.BooleanVar(value=False)
         self.buttons={}
         if isinstance(win, (tk.Tk, tk.Toplevel)):
-            win.title("SO-101   /   双相机标定    ·    "+data.name)
+            win.title(tr("SO-101   /   双相机标定    ·    "+data.name))
             win.resizable(False,False)
         win.configure(bg=PAPER)
         self.h1=("Microsoft YaHei UI",13,"bold")
@@ -566,49 +567,85 @@ class Studio:
         def label(parent,text,**kw):
             opts=dict(bg=self.BG,fg=self.INK,font=self.font,anchor="w",justify="left")
             opts.update(kw)
-            return tk.Label(parent,text=text,**opts)
+            return Label(parent,text=text,**opts)
         def button(parent,text,command,style="TButton",**kw):
-            return ttk.Button(parent,text=text,command=command,style=style,cursor="hand2",**kw)
-        left,nav=panel(win,x=17,y=12)
+            return Button(parent,text=text,command=command,style=style,cursor="hand2",**kw)
+        win.rowconfigure(0,weight=1)
+        win.columnconfigure(1,weight=1)
+        self.embedded = not isinstance(win, (tk.Tk, tk.Toplevel))
+        self.frame = None
+        left,rail=panel(win,x=14,y=10)
         left.grid(row=0,column=0,sticky="ns",padx=(7,16),pady=(0,10))
-        label(nav,"标定流程",font=self.h1).pack(fill="x",pady=(0,3))
-        ttk.Checkbutton(nav,text="回看已存照片（不连接设备）",variable=self.history,
+        fixed = tk.Frame(rail, bg=self.BG)
+        fixed.pack(side="bottom",fill="x")
+        # Only the list of stages can scroll. Measurements and actions stay visible.
+        scroll = ttk.Scrollbar(rail,orient="vertical")
+        area = tk.Canvas(rail, bg=self.BG, width=254, height=516 if not self.embedded else 100,
+                         highlightthickness=0)
+        area.pack(side="left",fill="both",expand=True)
+        nav = tk.Frame(area,bg=self.BG)
+        nav_item = area.create_window(0,0,anchor="nw",window=nav)
+        def layout(event=None):
+            h = nav.winfo_reqheight()
+            area.itemconfig(nav_item,width=area.winfo_width())
+            area.configure(scrollregion=(0,0,area.winfo_width(),h))
+            if h > area.winfo_height():
+                scroll.pack(side="right",fill="y")
+            else:
+                scroll.pack_forget()
+                area.yview_moveto(0)
+        nav.bind("<Configure>",layout)
+        area.bind("<Configure>",layout)
+        area.configure(yscrollcommand=scroll.set,yscrollincrement=18)
+        scroll.configure(command=area.yview)
+        Checkbutton(nav,text="回看已存照片（不连接设备）",variable=self.history,
                         command=self.toggle_history).pack(fill="x")
         for i,s in enumerate(STAGES):
             if i%2==0:
                 label(nav,("内参   ·   移动棋盘","外参   ·   固定棋盘","验收   ·   更换板位")[i//2],
-                      font=self.small,fg=self.MUTED).pack(fill="x",pady=(7,3))
+                      font=self.small,fg=self.MUTED).pack(fill="x",pady=(5,1))
             b=button(nav,"",lambda st=s:self.select(st),width=26,style="Stage.TButton")
-            b.pack(fill="x",pady=2)
+            b.configure(padding=(8,4))
+            b.pack(fill="x",pady=1)
             self.buttons[s]=b
             if i==1:
                 button(nav,"计算当前相机内参",self.fit_intr,style="Link.TButton").pack(fill="x",pady=1)
             if i==3:
-                combo=ttk.Combobox(nav,textvariable=self.mount,values=list(MOUNTS),state="readonly",width=17,font=self.small)
+                combo=Choice(nav,textvariable=self.mount,values=list(MOUNTS),state="readonly",width=17,font=self.small)
                 combo.pack(fill="x",pady=4,ipady=2)
                 button(nav,"求解双相机参数",self.fit_all,style="Link.TButton").pack(fill="x",pady=1)
         button(nav,"验收误差",self.check,style="Link.TButton").pack(fill="x",pady=1)
-        line=tk.Frame(nav,bg=self.BG)
+        def wheel(event):
+            if nav.winfo_reqheight() > area.winfo_height():
+                area.yview_scroll(-2 if event.delta>0 else 2,"units")
+            return "break"
+        for child in [area, nav, *nav.winfo_children()]:
+            child.bind("<MouseWheel>",wheel)
+        line=tk.Frame(fixed,bg=self.BG)
         line.pack(fill="x",pady=(6,4))
         label(line,"格长（mm）",font=self.small).pack(side="left")
         self.entry=ttk.Entry(line,textvariable=self.mm,width=8,font=self.font)
         self.entry.pack(side="right")
-        button(nav,"打开本批目录",lambda:os.startfile(self.data)).pack(fill="x",pady=(3,0))
+        button(fixed,"打开本批目录",lambda:os.startfile(self.data)).pack(fill="x",pady=(3,0))
         right,body=panel(win,x=17,y=12)
-        right.grid(row=0,column=1,padx=(0,7),pady=(0,10),sticky="ns")
+        right.grid(row=0,column=1,padx=(0,7),pady=(0,10),sticky="nsew")
         self.title=label(body,"",font=self.h1)
         self.title.pack(fill="x")
         self.note=label(body,LABEL,font=self.small,fg=self.MUTED)
         self.note.pack(fill="x",pady=(2,5))
-        self.canvas=tk.Canvas(body,width=640,height=480,bg=self.VIEW_BG,highlightthickness=0)
-        self.canvas.pack()
-        self.image=self.canvas.create_image(0,0,anchor="nw")
+        self.canvas=tk.Canvas(body,width=180 if self.embedded else 640,height=100 if self.embedded else 480,
+                              bg=self.VIEW_BG,highlightthickness=0)
+        self.image=self.canvas.create_image(0,0,anchor="center")
         self.standby=self.canvas.create_image(320,220,image=icon(win,"camera","#94A4C4",39))
-        self.overlay=self.canvas.create_text(320,264,text="",fill=self.MUTED,width=564,justify="center",font=self.font)
+        self.overlay=self.canvas.create_text(320,264,text=tr(""),fill=self.MUTED,width=564,justify="center",font=self.font)
         self.status=label(body,"",font=self.bold,wraplength=628)
-        self.status.pack(fill="x",pady=(5,2))
         bar=tk.Frame(body,bg=self.BG)
-        bar.pack(fill="x",pady=(1,0))
+        bar.pack(side="bottom",fill="x",pady=(1,0))
+        self.status.pack(side="bottom",fill="x",pady=(5,2))
+        self.canvas.pack(fill="both",expand=True)
+        self.canvas.bind("<Configure>", self.resize)
+        for item in (self.title,self.note,self.status):
+            item.bind("<Configure>",lambda e:e.widget.configure(wraplength=max(180,e.width-4)))
         self.save_button=button(bar,"保存一张    Space",self.save,style="Primary.TButton")
         self.save_button.pack(side="left")
         self.undo_button=button(bar,"撤回上张",self.undo)
@@ -623,9 +660,37 @@ class Studio:
             win.protocol("WM_DELETE_WINDOW",self.close)
         self.refresh()
         self.title.config(text="标定预览")
-        self.canvas.itemconfig(self.overlay,text="选择左侧步骤，打开对应相机")
+        self.set_overlay("选择左侧步骤，打开对应相机")
         if start:
             win.after(120,lambda:self.select("top-intr"))
+
+    def set_overlay(self,text):
+        self.overlay_text = text
+        self.canvas.itemconfig(self.overlay,text=tr(text))
+
+    def relabel(self):
+        self.set_overlay(self.overlay_text)
+
+    def resize(self, event=None):
+        w,h = self.canvas.winfo_width(),self.canvas.winfo_height()
+        if min(w,h) < 3:
+            return
+        self.canvas.coords(self.image,w/2,h/2)
+        self.canvas.coords(self.standby,w/2,h/2-24)
+        self.canvas.coords(self.overlay,w/2,h/2+24)
+        self.canvas.itemconfig(self.overlay,width=max(120,w-40))
+        if self.frame is not None:
+            self.render_frame(self.frame)
+
+    def render_frame(self,frame):
+        # Detection, solving and saving always use the original 640 x 480 frame.
+        self.frame=frame
+        h,w=frame.shape[:2]
+        scale=min(self.canvas.winfo_width()/w,self.canvas.winfo_height()/h,1.0)
+        view=frame if scale>=1 else cv2.resize(
+            frame,(max(1,round(w*scale)),max(1,round(h*scale))),interpolation=cv2.INTER_AREA)
+        self.pic=tk.PhotoImage(data=cv2.imencode(".ppm",view)[1].tobytes(),format="PPM")
+        self.canvas.itemconfig(self.image,image=self.pic)
 
     def report(self,msg,error=False):
         self.status.config(text=msg,fg="#ac3e21" if error else self.ACCENT)
@@ -656,9 +721,10 @@ class Studio:
         self.cap=None
         self.stack.close()
         self.stack=ExitStack()
+        self.frame=None
         self.canvas.itemconfig(self.image,image="")
         self.canvas.itemconfig(self.standby,state="normal")
-        self.canvas.itemconfig(self.overlay,text="相机已释放。点击左侧步骤继续。")
+        self.set_overlay("相机已释放。点击左侧步骤继续。")
         self.count_label.config(text="")
         self.report("预览已停止，已保存的样本仍在本批目录中。")
 
@@ -694,13 +760,13 @@ class Studio:
                     raise ValueError("图像损坏或分辨率不符")
                 points=row["pixels"]
                 draw(frame,points)
-            self.pic=tk.PhotoImage(data=cv2.imencode(".ppm",frame)[1].tobytes(),format="PPM")
-            self.canvas.itemconfig(self.image,image=self.pic)
+            self.render_frame(frame)
             self.canvas.itemconfig(self.standby,state="hidden")
-            self.canvas.itemconfig(self.overlay,text="")
+            self.set_overlay("")
             self.count_label.config(text=f"{self.photo_index+1} / {len(files)}")
             self.report(f"{path.stem}    已存角点 {len(points)} 个")
         except (KeyError,ValueError,IndexError,OSError,cv2.error) as error:
+            self.frame=None
             self.canvas.itemconfig(self.image,image="")
             self.report(f"无法预览照片：{error}",True)
 
@@ -716,7 +782,7 @@ class Studio:
             self.browse(0)
             return
         if stage in ("wrist-hand","wrist-check"):
-            if not messagebox.askokcancel("读取从臂角度","此步骤会只读从臂的关节。请先退出遥控和策略测试，确保从臂有支撑。不要强扳带力的关节。继续吗？"):
+            if not messagebox.askokcancel(tr("读取从臂角度"),tr("此步骤会只读从臂的关节。请先退出遥控和策略测试，确保从臂有支撑。不要强扳带力的关节。继续吗？")):
                 return
         self.stop()
         self.stage=stage
@@ -725,7 +791,7 @@ class Studio:
         name,target,hint=STEPS[stage]
         self.note.config(text=hint)
         self.title.config(text=f"{name}    /    {LABEL}")
-        self.canvas.itemconfig(self.overlay,text="正在连接 USB 相机…")
+        self.set_overlay("正在连接 USB 相机…")
         self.report("相机启动中，请稍候。")
         self.win.update_idletasks()
         try:
@@ -733,7 +799,7 @@ class Studio:
             if stage in ("wrist-hand","wrist-check"):
                 self.reader=open_reader(SimpleNamespace(port=PORT,robot_id=ROBOT_ID),self.stack)
             self.canvas.itemconfig(self.standby,state="hidden")
-            self.canvas.itemconfig(self.overlay,text="")
+            self.set_overlay("")
             self.report(f"相机 {self.device} 已连接。确认视角，角点齐全后停稳按空格。橙圈标出棋盘原点。")
             self.title.config(text=f"{name}    /    USB {self.device}    ·    640 × 480    ·    {LABEL}")
             self.preview()
@@ -812,24 +878,25 @@ class Studio:
             self.report("正在计算，请稍候。")
             self.win.update_idletasks()
             result=action()
-            self.report(result.splitlines()[0])
-            messagebox.showinfo("标定结果",result)
+            first = result.splitlines()[0]
+            self.report(("双视角角点差异    " if first.startswith("板位") else "") + first)
+            messagebox.showinfo(tr("标定结果"),tr(result))
         except Exception as ex:
             self.report("计算未完成，请核对样本与设置。",True)
-            messagebox.showerror("无法计算",str(ex))
+            messagebox.showerror(tr("无法计算"),tr(str(ex)))
         finally:
             self.busy=False
 
     def fit_intr(self):
         if self.stage not in STAGES[:2]:
-            messagebox.showinfo("内参","请先点选顶部内参或腕部内参。")
+            messagebox.showinfo(tr("内参"),tr("请先点选顶部内参或腕部内参。"))
             return
         self.run(lambda:errors(run_intr(self.data,self.stage,self.measure()))+
                  "\n结果已写入 "+self.stage+".json。请同时检查画面四周和各倾角的覆盖。")
 
     def fit_all(self):
         if self.mount.get() not in MOUNTS:
-            messagebox.showinfo("确认支架","请在左侧选择相机是否跟随夹爪翻腕。")
+            messagebox.showinfo(tr("确认支架"),tr("请在左侧选择相机是否跟随夹爪翻腕。"))
             return
         self.run(lambda:run_solve(self.data,MOUNTS[self.mount.get()],self.measure()))
 
@@ -839,7 +906,7 @@ class Studio:
 
     def failed(self,ex):
         self.stop()
-        self.canvas.itemconfig(self.overlay,text=str(ex)[:300])
+        self.set_overlay(str(ex)[:300])
         self.report("请检查设备后重新点击左侧步骤。",True)
         with self.log.open("a",encoding="utf-8") as out:
             print(str(ex),file=out)
@@ -859,8 +926,7 @@ class Studio:
                 self.seen=seen
                 with self.log.open("a",encoding="utf-8") as out:
                     print(datetime.now().isoformat(timespec="seconds"),self.stage,label,file=out)
-            self.pic=tk.PhotoImage(data=cv2.imencode(".ppm",frame)[1].tobytes(),format="PPM")
-            self.canvas.itemconfig(self.image,image=self.pic)
+            self.render_frame(frame)
             self.timer=self.win.after(28,self.preview)
         except Exception as ex:
             self.failed(ex)
@@ -871,7 +937,7 @@ def main():
     win.withdraw()
     previous=sorted(d for d in DATA.glob("*") if d.is_dir() and any(d.glob("*/*.npz")))
     data=DATA/stamp()
-    if previous and messagebox.askyesno("继续上次采集？","要继续最近一批 "+previous[-1].name+" 吗？\n\n如更换了相机、调整过焦距或要重新采集，请点「否」新建一批。\n继续外参或验收时，同一组内的板位必须保持不变。"):
+    if previous and messagebox.askyesno(tr("继续上次采集？"),tr("要继续最近一批 "+previous[-1].name+" 吗？\n\n如更换了相机、调整过焦距或要重新采集，请点「否」新建一批。\n继续外参或验收时，同一组内的板位必须保持不变。")):
         data=previous[-1]
     Studio(win,data)
     win.deiconify()

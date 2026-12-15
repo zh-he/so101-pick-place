@@ -1,5 +1,6 @@
 """Native presentation components for the two-camera station."""
 import tkinter as tk
+from studio_i18n import Label, tr
 
 from PIL import Image, ImageTk
 
@@ -13,11 +14,12 @@ class CameraPane(tk.Frame):
         outer.pack(fill="both",expand=True)
         caption = self.caption = tk.Frame(inner,bg=WHITE)
         caption.pack(side="top",fill="x",pady=(0,10))
-        tk.Label(caption,text="  "+title,image=icon(self,"video",size=20),compound="left",
+        Label(caption,text="  "+title,image=icon(self,"video",size=20),compound="left",
                  font=(FONT,11,"bold"),fg=INK,bg=WHITE).pack(side="left",padx=4)
-        self.source = tk.Label(caption, text=f"USB {index}", font=(FONT,9), fg=MUTED,bg=WHITE)
+        self.source = Label(caption, text=f"USB {index}", font=(FONT,9), fg=MUTED,bg=WHITE)
         self.source.pack(side="right",padx=4)
         self.index = index
+        self._seen_index = index
         self.canvas = tk.Canvas(inner, width=160, height=100, bg=VIEW_BG,
                                 bd=0, highlightthickness=0, takefocus=0)
         self.canvas.pack(fill="both", expand=True)
@@ -28,7 +30,8 @@ class CameraPane(tk.Frame):
         self.canvas.bind("<Configure>", lambda _: self.draw())
 
     def display(self, mode, frame=None):
-        changed = self.mode != mode
+        changed = self.mode != mode or self._seen_index != self.index
+        self._seen_index = self.index
         self.mode = mode
         if changed:
             suffix = {"offline":"", "live":"实时", "review":"回放", "waiting":"等待画面", "still":"静态画面"}[mode]
@@ -62,5 +65,5 @@ class CameraPane(tk.Frame):
         if h >= 94:
             c.create_image(x,y-15,image=icon(self,"camera_idle","#95A4C0",36),tags="empty")
             y += 23
-        c.create_text(x,y,text="相机未连接" if self.mode=="offline" else "正在等待画面",
+        c.create_text(x,y,text=tr("相机未连接" if self.mode=="offline" else "正在等待画面"),
                       font=(FONT,10),fill=MUTED,tags="empty")
