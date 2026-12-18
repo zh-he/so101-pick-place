@@ -19,6 +19,18 @@ The original DP demonstrations included an initial pause. The policy sometimes s
 
 The co-trained model had the most successes per ten trials. Training duration, object placement and test conditions varied. The scores cannot isolate the effect of simulated data. ACT and RUA have no comparable complete batch here.
 
+### Trial-by-trial results for π₀.₅ 20k (28/30)
+
+The 28/30 result comes from the real + sim co-trained checkpoint, deployed as `pi05-R2S2R-20k`. The linked real-only π₀.₅ 10k weights are a separate checkpoint; the 20k weights are not linked here.
+
+Each sequence is ordered from trial 1 to trial 10. `S` = success; `F` = failure.
+
+| Batch | Session | Outcomes | Trial log |
+|---|---|---|---|
+| 1 | `rollout_so101_20261215_151022_986681` | `SSSSSSSSSS` | [Co-training trials](../evaluation/cotrain_trials.csv) |
+| 2 | `rollout_so101_20261215_154346_640756` | `SSSFSSSFSS` | [Co-training trials](../evaluation/cotrain_trials.csv) |
+| 3 | `rollout_so101_20261215_203315_829575` | `SSSSSSSSSS` | [Additional trials](../evaluation/additional_trials.csv) |
+
 ### Reproduce the counts
 
 From the repository root, run `python tools/verify_cotrain.py`. The final section prints the nine complete sessions. Earlier sections describe separate historical snapshots.
